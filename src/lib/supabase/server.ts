@@ -10,6 +10,10 @@ import { supabaseKey, supabaseUrl } from "./env";
 /** Supabase client bound to the current request's auth cookies. */
 export async function createClient() {
   const cookieStore = await cookies();
+  // Supabase reads the clock (token expiry checks) and pages compute "today",
+  // so everything per-user runs at request time — never in a prerender, not
+  // even a runtime prefetch that already has the cookies.
+  await io();
   return createServerClient<Database>(supabaseUrl(), supabaseKey(), {
     cookies: {
       getAll() {
@@ -39,8 +43,5 @@ export const requireUser = cache(async () => {
   const { data, error } = await supabase.auth.getClaims();
   const claims = data?.claims;
   if (error || !claims?.sub) redirect("/login");
-  // Everything after this reads "today" (the clock) for this user, so keep it
-  // out of every prerender, including runtime prefetches that already have cookies.
-  await io();
   return { supabase, userId: claims.sub, email: typeof claims.email === "string" ? claims.email : null };
 });
