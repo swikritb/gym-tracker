@@ -13,6 +13,10 @@ export const saveLogSchema = z.object({
 });
 export type SaveLogInput = z.infer<typeof saveLogSchema>;
 
+/** A weight typed while editing — deliberately has no `done`. */
+export const weightDraftSchema = saveLogSchema.omit({ done: true });
+export type WeightDraftInput = z.infer<typeof weightDraftSchema>;
+
 export const finishWorkoutSchema = z.object({
   date: dateString,
   title: z.string().max(40).nullable(),

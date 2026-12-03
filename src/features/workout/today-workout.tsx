@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { CheckIcon, MinusIcon, PlusIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { cn } from "@/components/ui/cn";
 import { Toast, useToast } from "@/components/ui/toast";
+import { todayIn } from "@/lib/dates";
 import { formatKg } from "@/lib/format";
 import type { TodayExercise } from "@/features/dashboard/data";
 import { finishWorkout, saveExerciseLog, saveWeightDraft } from "./actions";
@@ -26,17 +28,34 @@ function validWeight(n: number | null): n is number {
 
 type Props = {
   date: string;
+  timezone: string;
   title: string;
   initial: TodayExercise[];
   initiallyFinished: boolean;
   nextStreak: number;
 };
 
-export function TodayWorkout({ date, title, initial, initiallyFinished, nextStreak }: Props) {
+export function TodayWorkout({ date, timezone, title, initial, initiallyFinished, nextStreak }: Props) {
   const [rows, setRows] = useState(initial);
   const [finished, setFinished] = useState(initiallyFinished);
   const [finishing, setFinishing] = useState(false);
   const { toast, show, dismiss } = useToast();
+  const router = useRouter();
+
+  // An installed app can stay open past midnight. When it comes back into view
+  // on a new day, reload the data; the dashboard remounts this component (keyed
+  // by date), so yesterday's rows are never logged against today.
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === "visible" && todayIn(timezone) !== date) router.refresh();
+    };
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => {
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
+  }, [date, timezone, router]);
 
   const doneCount = rows.filter((r) => r.done).length;
   const nextId = rows.find((r) => !r.done)?.id;
@@ -44,8 +63,8 @@ export function TodayWorkout({ date, title, initial, initiallyFinished, nextStre
   const update = (id: string, patch: Partial<TodayExercise>) =>
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
-  const draft = useKeyedDebounce((exerciseId: string, weightKg: number, done: boolean) => {
-    void saveWeightDraft({ date, exerciseId, weightKg, done }).then((res) => {
+  const draft = useKeyedDebounce((exerciseId: string, weightKg: number) => {
+    void saveWeightDraft({ date, exerciseId, weightKg }).then((res) => {
       if (!res.ok) show({ title: "Not saved", text: res.error, tone: "error" });
     });
   }, 700);
@@ -56,7 +75,7 @@ export function TodayWorkout({ date, title, initial, initiallyFinished, nextStre
       weight: value,
       isNewPr: row.done && validWeight(n) && row.bestKg !== null && n > row.bestKg,
     });
-    if (validWeight(n)) draft.schedule(row.id, n, row.done);
+    if (validWeight(n)) draft.schedule(row.id, n);
   }
 
   function step(row: TodayExercise, delta: number) {
@@ -66,6 +85,11 @@ export function TodayWorkout({ date, title, initial, initiallyFinished, nextStre
   }
 
   async function toggle(row: TodayExercise) {
+    if (todayIn(timezone) !== date) {
+      show({ title: "It's a new day", text: "Loading today's workout…" });
+      router.refresh();
+      return;
+    }
     const parsed = parseWeight(row.weight);
     const weightKg = parsed === null ? 0 : parsed;
     if (!validWeight(weightKg)) {

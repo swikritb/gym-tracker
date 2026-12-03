@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { requireUser, type ServerClient } from "@/lib/supabase/server";
 import { fromZodError, type FormState } from "@/lib/action-state";
 import {
@@ -21,6 +22,7 @@ function done(message?: string): FormState {
 }
 
 function fail(e: unknown): FormState {
+  unstable_rethrow(e); // an expired session redirects to /login
   return { ok: false, message: e instanceof Error ? e.message : "Something went wrong. Try again." };
 }
 

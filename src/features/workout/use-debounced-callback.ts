@@ -2,37 +2,56 @@
 
 import { useEffect, useMemo, useRef } from "react";
 
-/** Debounces calls per key (e.g. per exercise), so typing in one row never cancels another. */
+type Pending = { timer: ReturnType<typeof setTimeout>; run: () => void };
+
+/**
+ * Debounces calls per key (e.g. per exercise), so typing in one row never cancels another.
+ * Pending calls are flushed (not dropped) on unmount and when the app is hidden, so
+ * leaving the page or closing the app right after typing still saves.
+ */
 export function useKeyedDebounce<A extends unknown[]>(fn: (key: string, ...args: A) => void, delay: number) {
   const fnRef = useRef(fn);
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const pending = useRef(new Map<string, Pending>());
 
   useEffect(() => {
     fnRef.current = fn;
   });
 
   useEffect(() => {
-    const map = timers.current;
-    return () => map.forEach(clearTimeout);
+    const map = pending.current;
+    const flush = () => {
+      for (const { timer, run } of [...map.values()]) {
+        clearTimeout(timer);
+        run();
+      }
+    };
+    // Phones background or close an installed app without unmounting it.
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      flush();
+    };
   }, []);
 
   return useMemo(
     () => ({
       schedule(key: string, ...args: A) {
-        const t = timers.current.get(key);
-        if (t) clearTimeout(t);
-        timers.current.set(
-          key,
-          setTimeout(() => {
-            timers.current.delete(key);
-            fnRef.current(key, ...args);
-          }, delay),
-        );
+        const map = pending.current;
+        const prev = map.get(key);
+        if (prev) clearTimeout(prev.timer);
+        const run = () => {
+          map.delete(key);
+          fnRef.current(key, ...args);
+        };
+        map.set(key, { timer: setTimeout(run, delay), run });
       },
       cancel(key: string) {
-        const t = timers.current.get(key);
-        if (t) clearTimeout(t);
-        timers.current.delete(key);
+        const prev = pending.current.get(key);
+        if (prev) clearTimeout(prev.timer);
+        pending.current.delete(key);
       },
     }),
     [delay],

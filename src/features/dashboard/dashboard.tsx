@@ -41,7 +41,9 @@ export async function Dashboard() {
             <RestDay next={data.nextWorkout} />
           ) : (
             <TodayWorkout
+              key={data.today}
               date={data.today}
+              timezone={data.profile.timezone}
               title={data.todayTitle}
               initial={data.exercises}
               initiallyFinished={data.finished}
