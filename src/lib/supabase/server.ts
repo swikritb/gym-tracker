@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createServerClient } from "@supabase/ssr";
@@ -38,5 +39,8 @@ export const requireUser = cache(async () => {
   const { data, error } = await supabase.auth.getClaims();
   const claims = data?.claims;
   if (error || !claims?.sub) redirect("/login");
+  // Everything after this reads "today" (the clock) for this user, so keep it
+  // out of every prerender, including runtime prefetches that already have cookies.
+  await io();
   return { supabase, userId: claims.sub, email: typeof claims.email === "string" ? claims.email : null };
 });
