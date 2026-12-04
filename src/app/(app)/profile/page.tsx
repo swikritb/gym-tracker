@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
+import { ChevronRightIcon, ShieldIcon } from "@/components/icons";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { signOut } from "@/features/auth/actions";
 import { ProfileForm } from "@/features/auth/profile-form";
+import { isAdmin } from "@/services/admin";
 import { getProfile } from "@/services/profile";
 
 export const metadata: Metadata = { title: "Profile" };
@@ -22,13 +25,26 @@ export default function ProfilePage() {
 }
 
 async function Profile() {
-  const profile = await getProfile();
+  const [profile, admin] = await Promise.all([getProfile(), isAdmin()]);
   return (
     <div className="grid max-w-xl gap-4">
       <Card>
         <p className="label mb-1">Signed in as</p>
         <p className="mb-5 truncate font-semibold">{profile.email}</p>
         <ProfileForm displayName={profile.displayName ?? ""} timezone={profile.timezone} timezones={Intl.supportedValuesOf("timeZone")} />
+      </Card>
+      <Card className="flex flex-col gap-1 py-2 sm:py-2">
+        <Link href="/password" className="flex min-h-12 items-center justify-between hover:text-accent">
+          Change password <ChevronRightIcon size={18} />
+        </Link>
+        {admin && (
+          <Link href="/admin" className="flex min-h-12 items-center justify-between border-t border-line hover:text-accent">
+            <span className="flex items-center gap-2.5">
+              <ShieldIcon size={18} className="text-accent" /> Admin portal
+            </span>
+            <ChevronRightIcon size={18} />
+          </Link>
+        )}
       </Card>
       <form action={signOut}>
         <Button type="submit" variant="ghost" className="w-full sm:w-auto">

@@ -12,9 +12,15 @@ export type Database = {
   public: {
     Tables: {
       profiles: {
-        Row: { id: string; display_name: string | null; timezone: string; created_at: string };
-        Insert: { id: string; display_name?: string | null; timezone?: string; created_at?: string };
-        Update: { id?: string; display_name?: string | null; timezone?: string; created_at?: string };
+        Row: { id: string; display_name: string | null; timezone: string; is_admin: boolean; created_at: string };
+        Insert: { id: string; display_name?: string | null; timezone?: string; is_admin?: boolean; created_at?: string };
+        Update: { id?: string; display_name?: string | null; timezone?: string; is_admin?: boolean; created_at?: string };
+        Relationships: [];
+      };
+      body_weights: {
+        Row: { id: string; user_id: string; measured_on: string; weight_kg: number; created_at: string; updated_at: string };
+        Insert: { id?: string; user_id?: string; measured_on: string; weight_kg: number; created_at?: string; updated_at?: string };
+        Update: { id?: string; user_id?: string; measured_on?: string; weight_kg?: number; created_at?: string; updated_at?: string };
         Relationships: [];
       };
       exercises: {
@@ -132,7 +138,33 @@ export type Database = {
       };
     };
     Views: { [_ in never]: never };
-    Functions: { [_ in never]: never };
+    Functions: {
+      is_admin: { Args: never; Returns: boolean };
+      admin_overview: {
+        Args: never;
+        Returns: {
+          total_users: number;
+          new_users_7d: number;
+          active_users_7d: number;
+          workouts_7d: number;
+          disabled_users: number;
+        }[];
+      };
+      admin_users: {
+        Args: never;
+        Returns: {
+          id: string;
+          email: string | null;
+          display_name: string | null;
+          is_admin: boolean;
+          created_at: string;
+          last_sign_in_at: string | null;
+          disabled: boolean;
+          workouts: number;
+          last_workout_on: string | null;
+        }[];
+      };
+    };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };
   };

@@ -1,6 +1,6 @@
 # Repline — personal gym tracker
 
-Plan your weekly split, log the weight for each exercise in two taps, track personal records, and keep a **schedule-aware streak** (rest days never break it). Built mobile-first as an installable web app.
+Plan your weekly split, log the weight for each exercise in two taps, track personal records and body weight, and keep a **schedule-aware streak** (rest days never break it). Includes password reset and a small admin portal. Built mobile-first as an installable web app.
 
 **Stack:** Next.js 16 (App Router, Cache Components, Turbopack) · React 19 · TypeScript (strict) · Tailwind CSS 4 · Supabase (Auth + Postgres + Storage, RLS) · Zod · Vercel
 
@@ -9,8 +9,9 @@ Plan your weekly split, log the weight for each exercise in two taps, track pers
 ### 1. Supabase (free tier)
 
 1. Create a project at [supabase.com](https://supabase.com/dashboard).
-2. **SQL Editor** → paste and run [`supabase/migrations/20261203000000_init.sql`](supabase/migrations/20261203000000_init.sql).
-   This creates the tables, Row Level Security policies, the sign-up trigger and the private `exercise-images` storage bucket.
+2. **SQL Editor** → run each file in [`supabase/migrations/`](supabase/migrations/) in order:
+   - `20261203000000_init.sql` — tables, Row Level Security, sign-up trigger, private `exercise-images` bucket.
+   - `20261204000000_body_weight_admin.sql` — body weight table, admin flag and admin functions.
 3. **Authentication → URL Configuration**: set *Site URL* to your deployed URL (and add `http://localhost:3000` to *Redirect URLs*).
 4. **Authentication → Email Templates → Confirm signup**: change the link to
    `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`
@@ -37,6 +38,23 @@ Import the repo in Vercel, add the two `NEXT_PUBLIC_SUPABASE_*` env vars, deploy
 - **CI** — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`: lint → typecheck → unit tests (`npm test`: streak + PR logic) → production build.
 - **CD** — Vercel's GitHub integration: every push to `main` deploys to production, every PR gets a preview URL. `main` is protected, so a PR can only be merged (and deployed) once CI passes.
 - **Database changes** are not auto-applied: add a new file in `supabase/migrations/` and run it in the Supabase SQL Editor before merging code that needs it.
+
+## Admin portal
+
+`/admin` (linked from Profile for admins; a 404 for everyone else) shows user counts and every account — **account info and activity counts only**, never workouts, routines or body weight. Admins can send a password-reset email, disable/enable, delete, and grant/remove admin.
+
+1. Make yourself the first admin in the SQL Editor:
+   ```sql
+   update public.profiles set is_admin = true
+   where id = (select id from auth.users where email = 'you@example.com');
+   ```
+2. For disable / delete / admin rights, add `SUPABASE_SECRET_KEY` (Project Settings → API Keys → **Secret** key) to `.env.local` and to Vercel's environment variables. It is server-only — never prefix it with `NEXT_PUBLIC_`. Without it the portal still works read-only, and reset emails still work.
+
+Notes: a disabled user's open session can last up to an hour (until its token expires); admins can't disable, delete or demote themselves.
+
+## Password reset
+
+Login → *Forgot password?* emails a link (Supabase's built-in email: ~2 emails/hour per project on the free tier). The link lands on `/recover`, which signs the user in from the link and sends them to `/password` to choose a new one — it works on any device, not only the one that asked. Signed-in users can change their password from Profile.
 
 ## Project structure
 
