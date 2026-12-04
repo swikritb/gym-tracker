@@ -23,8 +23,12 @@ export type TodayExercise = {
 export type LiftSeries = {
   id: string;
   name: string;
+  /** The last 12 sessions, for the chart. */
   points: { date: DateString; label: string; weightKg: number; reps: number | null; isPr: boolean }[];
+  /** Heaviest point within `points` (chart highlight). */
   bestIndex: number;
+  /** All-time best, over the whole history — not just the charted sessions. */
+  bestKg: number;
 };
 
 export async function getDashboardData() {
@@ -96,14 +100,14 @@ export async function getDashboardData() {
   const names = new Map(library.map((e) => [e.id, e.name]));
   const lifts: LiftSeries[] = mostLogged(logs, 4)
     .map((id) => {
-      const points = exerciseHistory(logs, id)
-        .slice(-12)
-        .map((p) => ({ ...p, label: formatShort(p.date) }));
+      const history = exerciseHistory(logs, id);
+      const bestKg = Math.max(0, ...history.map((p) => p.weightKg));
+      const points = history.slice(-12).map((p) => ({ ...p, label: formatShort(p.date) }));
       let bestIndex = 0;
       points.forEach((p, i) => {
         if (p.weightKg >= points[bestIndex]!.weightKg) bestIndex = i;
       });
-      return { id, name: names.get(id) ?? "Exercise", points, bestIndex };
+      return { id, name: names.get(id) ?? "Exercise", points, bestIndex, bestKg };
     })
     .filter((l) => l.points.length > 0);
 

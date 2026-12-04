@@ -9,8 +9,9 @@ import { formatKg } from "@/lib/format";
 import type { LiftSeries } from "@/features/dashboard/data";
 
 export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
-  const [selected, setSelected] = useState(0);
-  const lift = lifts[selected];
+  // Remember the chosen exercise by id: `lifts` is re-sorted after every tick.
+  const [selectedId, setSelectedId] = useState<string>();
+  const lift = lifts.find((l) => l.id === selectedId) ?? lifts[0];
 
   return (
     <Card aria-labelledby="prog-h" className="animate-rise [animation-delay:280ms] md:col-span-8">
@@ -22,15 +23,15 @@ export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
         </h2>
         {lifts.length > 1 && (
           <div className="-mx-5 flex w-[calc(100%+2.5rem)] gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:flex-wrap sm:px-0" role="group" aria-label="Choose exercise">
-            {lifts.map((l, i) => (
+            {lifts.map((l) => (
               <button
                 key={l.id}
                 type="button"
-                onClick={() => setSelected(i)}
-                aria-pressed={i === selected}
+                onClick={() => setSelectedId(l.id)}
+                aria-pressed={l.id === lift?.id}
                 className={cn(
                   "h-10 shrink-0 rounded-[2px] border px-3.5 text-[13px] transition-colors",
-                  i === selected ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:text-text",
+                  l.id === lift?.id ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:text-text",
                 )}
               >
                 {l.name}
@@ -46,7 +47,7 @@ export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
         <>
           <div className="mb-4 flex gap-10">
             <Stat label="Latest" value={lift.points.at(-1)!.weightKg} />
-            <Stat label="Personal best" value={lift.points[lift.bestIndex]!.weightKg} accent />
+            <Stat label="Personal best" value={lift.bestKg} accent />
           </div>
           <LineChart
             points={lift.points.map((p) => ({ label: p.label, value: p.weightKg }))}

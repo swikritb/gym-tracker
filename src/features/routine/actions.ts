@@ -29,7 +29,7 @@ function fail(e: unknown): FormState {
 async function uploadImage(supabase: ServerClient, userId: string, file: File): Promise<string> {
   const type = file.type as (typeof IMAGE_TYPES)[number];
   if (!IMAGE_TYPES.includes(type)) throw new Error("Photo must be a JPG, PNG or WebP.");
-  if (file.size > MAX_IMAGE_BYTES) throw new Error("Photo must be under 5 MB.");
+  if (file.size > MAX_IMAGE_BYTES) throw new Error("Photo must be under 3 MB.");
   const path = `${userId}/${crypto.randomUUID()}.${EXT[type]}`;
   const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: type, upsert: false });
   if (error) throw new Error(`Photo upload failed: ${error.message}`);

@@ -28,7 +28,12 @@ export const exerciseFormSchema = z
 export type ExerciseFormValues = z.infer<typeof exerciseFormSchema>;
 
 export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/**
+ * Photos are shrunk in the browser before upload (see lib/resize-image.ts), so this
+ * is only a backstop. It stays well under Vercel's 4.5 MB request limit and the
+ * Server Action body limit in next.config.ts.
+ */
+export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
 export const dayTitleSchema = z.object({
   weekday: weekdaySchema,
