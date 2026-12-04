@@ -1,0 +1,214 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
+import { requireUser, type ServerClient } from "@/lib/supabase/server";
+import { fromZodError, type FormState } from "@/lib/action-state";
+import {
+  dayTitleSchema,
+  exerciseFormSchema,
+  IMAGE_TYPES,
+  MAX_IMAGE_BYTES,
+  weekdaySchema,
+} from "@/schemas/routine";
+import { z } from "zod";
+
+const BUCKET = "exercise-images";
+const EXT: Record<(typeof IMAGE_TYPES)[number], string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+function done(message?: string): FormState {
+  revalidatePath("/", "layout");
+  return { ok: true, message };
+}
+
+function fail(e: unknown): FormState {
+  unstable_rethrow(e); // an expired session redirects to /login
+  return { ok: false, message: e instanceof Error ? e.message : "Something went wrong. Try again." };
+}
+
+async function uploadImage(supabase: ServerClient, userId: string, file: File): Promise<string> {
+  const type = file.type as (typeof IMAGE_TYPES)[number];
+  if (!IMAGE_TYPES.includes(type)) throw new Error("Photo must be a JPG, PNG or WebP.");
+  if (file.size > MAX_IMAGE_BYTES) throw new Error("Photo must be under 3 MB.");
+  const path = `${userId}/${crypto.randomUUID()}.${EXT[type]}`;
+  const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: type, upsert: false });
+  if (error) throw new Error(`Photo upload failed: ${error.message}`);
+  return path;
+}
+
+async function nextPosition(supabase: ServerClient, weekday: number): Promise<number> {
+  const { data, error } = await supabase
+    .from("routine_items")
+    .select("position")
+    .eq("weekday", weekday)
+    .order("position", { ascending: false })
+    .limit(1);
+  if (error) throw new Error(error.message);
+  return (data[0]?.position ?? -1) + 1;
+}
+
+/** Create an exercise (and add it to a day) or update an existing one. */
+export async function saveExercise(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = exerciseFormSchema.safeParse({
+    id: formData.get("id") || undefined,
+    weekday: formData.get("weekday") ?? undefined,
+    name: formData.get("name"),
+    targetSets: formData.get("targetSets"),
+    repMin: formData.get("repMin"),
+    repMax: formData.get("repMax"),
+    notes: formData.get("notes"),
+    removeImage: formData.get("removeImage"),
+  });
+  if (!parsed.success) return fromZodError(parsed.error);
+  const v = parsed.data;
+  const image = formData.get("image");
+  const hasImage = image instanceof File && image.size > 0;
+
+  try {
+    const { supabase, userId } = await requireUser();
+    const fields = {
+      name: v.name,
+      target_sets: v.targetSets,
+      rep_min: v.repMin,
+      rep_max: v.repMax,
+      notes: v.notes,
+    };
+
+    if (v.id) {
+      const { data: existing, error: getErr } = await supabase
+        .from("exercises")
+        .select("image_path")
+        .eq("id", v.id)
+        .maybeSingle();
+      if (getErr) throw new Error(getErr.message);
+      if (!existing) return { ok: false, message: "That exercise no longer exists." };
+
+      let imagePath = existing.image_path;
+      if (hasImage) imagePath = await uploadImage(supabase, userId, image);
+      else if (v.removeImage) imagePath = null;
+
+      const { error } = await supabase.from("exercises").update({ ...fields, image_path: imagePath }).eq("id", v.id);
+      if (error) throw new Error(error.message);
+      if (existing.image_path && existing.image_path !== imagePath) {
+        await supabase.storage.from(BUCKET).remove([existing.image_path]);
+      }
+      return done("Exercise updated");
+    }
+
+    if (v.weekday === undefined) return { ok: false, message: "Pick a day for this exercise." };
+    const imagePath = hasImage ? await uploadImage(supabase, userId, image) : null;
+    const { data: created, error } = await supabase
+      .from("exercises")
+      .insert({ ...fields, image_path: imagePath })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+
+    const { error: itemErr } = await supabase
+      .from("routine_items")
+      .insert({ weekday: v.weekday, exercise_id: created.id, position: await nextPosition(supabase, v.weekday) });
+    if (itemErr) throw new Error(itemErr.message);
+    return done("Exercise added");
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+const addExistingSchema = z.object({ weekday: weekdaySchema, exerciseId: z.uuid() });
+
+/** Adds an exercise from the library to another day. */
+export async function addExistingToDay(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = addExistingSchema.safeParse({ weekday: formData.get("weekday"), exerciseId: formData.get("exerciseId") });
+  if (!parsed.success) return { ok: false, message: "Pick an exercise." };
+  try {
+    const { supabase } = await requireUser();
+    const { weekday, exerciseId } = parsed.data;
+    const { error } = await supabase
+      .from("routine_items")
+      .insert({ weekday, exercise_id: exerciseId, position: await nextPosition(supabase, weekday) });
+    if (error) {
+      if (error.code === "23505") return { ok: false, message: "That exercise is already on this day." };
+      throw new Error(error.message);
+    }
+    return done("Added");
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function removeFromDay(itemId: string): Promise<FormState> {
+  if (!z.uuid().safeParse(itemId).success) return { ok: false, message: "Invalid item" };
+  try {
+    const { supabase } = await requireUser();
+    const { error } = await supabase.from("routine_items").delete().eq("id", itemId);
+    if (error) throw new Error(error.message);
+    return done();
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Moves an item one step up or down within its day. */
+export async function moveItem(itemId: string, direction: "up" | "down"): Promise<FormState> {
+  if (!z.uuid().safeParse(itemId).success) return { ok: false, message: "Invalid item" };
+  try {
+    const { supabase } = await requireUser();
+    const { data: item, error } = await supabase.from("routine_items").select("weekday").eq("id", itemId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!item) return { ok: false, message: "Item not found" };
+
+    const { data: items, error: listErr } = await supabase
+      .from("routine_items")
+      .select("id")
+      .eq("weekday", item.weekday)
+      .order("position")
+      .order("created_at");
+    if (listErr) throw new Error(listErr.message);
+
+    const ids = items.map((i) => i.id);
+    const from = ids.indexOf(itemId);
+    const to = direction === "up" ? from - 1 : from + 1;
+    if (from < 0 || to < 0 || to >= ids.length) return { ok: true };
+    [ids[from], ids[to]] = [ids[to]!, ids[from]!];
+
+    // Re-number the whole day so positions stay dense and unique.
+    const results = await Promise.all(
+      ids.map((id, position) => supabase.from("routine_items").update({ position }).eq("id", id)),
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) throw new Error(failed.error.message);
+    return done();
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Deletes an exercise everywhere, including its history. */
+export async function deleteExercise(exerciseId: string): Promise<FormState> {
+  if (!z.uuid().safeParse(exerciseId).success) return { ok: false, message: "Invalid exercise" };
+  try {
+    const { supabase } = await requireUser();
+    const { data, error } = await supabase.from("exercises").delete().eq("id", exerciseId).select("image_path");
+    if (error) throw new Error(error.message);
+    const path = data[0]?.image_path;
+    if (path) await supabase.storage.from(BUCKET).remove([path]);
+    return done("Exercise deleted");
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function saveDayTitle(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = dayTitleSchema.safeParse({ weekday: formData.get("weekday"), title: formData.get("title") });
+  if (!parsed.success) return fromZodError(parsed.error);
+  try {
+    const { supabase } = await requireUser();
+    const { error } = await supabase
+      .from("routine_days")
+      .upsert({ weekday: parsed.data.weekday, title: parsed.data.title }, { onConflict: "user_id,weekday" });
+    if (error) throw new Error(error.message);
+    return done("Saved");
+  } catch (e) {
+    return fail(e);
+  }
+}
