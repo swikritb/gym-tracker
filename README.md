@@ -24,11 +24,19 @@ npm install
 npm run dev
 ```
 
+Checks: `npm run lint`, `npm run typecheck`, `npm test`.
+
 ### 3. Deploy (Vercel)
 
 Import the repo in Vercel, add the two `NEXT_PUBLIC_SUPABASE_*` env vars, deploy. Then update the Supabase Site URL.
 
 **Install on your phone:** open the site → Share → *Add to Home Screen* (iOS) or ⋮ → *Install app* (Android).
+
+## CI/CD
+
+- **CI** — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to `main`: lint → typecheck → unit tests (`npm test`: streak + PR logic) → production build.
+- **CD** — Vercel's GitHub integration: every push to `main` deploys to production, every PR gets a preview URL. `main` is protected, so a PR can only be merged (and deployed) once CI passes.
+- **Database changes** are not auto-applied: add a new file in `supabase/migrations/` and run it in the Supabase SQL Editor before merging code that needs it.
 
 ## Project structure
 
