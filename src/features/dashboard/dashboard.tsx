@@ -3,6 +3,7 @@ import { CalendarIcon, ShieldIcon } from "@/components/icons";
 import { buttonClass } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatLong } from "@/lib/dates";
+import { BodyWeightCard } from "@/features/body/body-weight-card";
 import { ProgressCard } from "@/features/progress/progress-card";
 import { StreakCard } from "@/features/streak/streak-card";
 import { TodayWorkout } from "@/features/workout/today-workout";
@@ -51,8 +52,9 @@ export async function Dashboard() {
             />
           )}
         </Card>
-        <div className="md:col-span-12 lg:col-span-4">
+        <div className="grid gap-4 md:col-span-12 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1 lg:content-start">
           <StreakCard streak={data.streak} strip={data.strip} />
+          <BodyWeightCard stats={data.bodyWeight} today={data.today} />
         </div>
         <WeekStrip week={data.week} />
         <ProgressCard lifts={data.lifts} />

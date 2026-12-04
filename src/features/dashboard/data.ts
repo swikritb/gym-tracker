@@ -3,6 +3,8 @@ import { addDays, formatShort, startOfWeek, todayIn, WEEKDAY_SHORT, weekdayOf } 
 import { formatTarget } from "@/lib/format";
 import { bestWeights, exerciseHistory, lastWeights, mostLogged, personalRecords } from "@/lib/records";
 import { computeStreak, statusRange, type StreakInput } from "@/lib/streak";
+import { bodyWeightStats } from "@/lib/body-weight";
+import { getBodyWeights } from "@/services/body-weight";
 import { getLogs, getTrainedDates, isWorkoutFinished } from "@/services/logs";
 import { getProfile } from "@/services/profile";
 import { dayLabel, getExercises, getRoutine, restWeekdays } from "@/services/routine";
@@ -32,12 +34,13 @@ export type LiftSeries = {
 };
 
 export async function getDashboardData() {
-  const [profile, routine, logs, trained, library] = await Promise.all([
+  const [profile, routine, logs, trained, library, bodyWeights] = await Promise.all([
     getProfile(),
     getRoutine(),
     getLogs(),
     getTrainedDates(),
     getExercises(),
+    getBodyWeights(),
   ]);
   const today = todayIn(profile.timezone);
   const todayWeekday = weekdayOf(today);
@@ -131,6 +134,7 @@ export async function getDashboardData() {
     lifts,
     records,
     nextWorkout,
+    bodyWeight: bodyWeightStats(bodyWeights),
   };
 }
 
