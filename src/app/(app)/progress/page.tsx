@@ -8,8 +8,7 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/components/ui/cn";
 import { formatShort } from "@/lib/dates";
 import { formatKg } from "@/lib/format";
-import { exerciseHistory, mostLogged } from "@/lib/records";
-import { getLogs } from "@/services/logs";
+import { getExerciseStats, getLiftHistory } from "@/services/logs";
 import { getExercises } from "@/services/routine";
 
 export const metadata: Metadata = { title: "Progress" };
@@ -26,9 +25,9 @@ export default function ProgressPage({ searchParams }: PageProps<"/progress">) {
 }
 
 async function Progress({ searchParams }: { searchParams: PageProps<"/progress">["searchParams"] }) {
-  const [{ exercise: param }, logs, library] = await Promise.all([searchParams, getLogs(), getExercises()]);
-  const logged = mostLogged(logs, Infinity);
-  const exercises = logged.flatMap((id) => library.filter((e) => e.id === id));
+  const [{ exercise: param }, stats, library] = await Promise.all([searchParams, getExerciseStats(), getExercises()]);
+  const byId = new Map(library.map((e) => [e.id, e]));
+  const exercises = stats.flatMap((s) => byId.get(s.exerciseId) ?? []);
 
   if (exercises.length === 0) {
     return (
@@ -41,7 +40,8 @@ async function Progress({ searchParams }: { searchParams: PageProps<"/progress">
 
   const requested = typeof param === "string" ? param : undefined;
   const current = exercises.find((e) => e.id === requested) ?? exercises[0]!;
-  const history = exerciseHistory(logs, current.id);
+  // Only the selected exercise's sessions are loaded.
+  const history = await getLiftHistory(current.id);
   const chartPoints = history.slice(-30);
   let best = 0;
   chartPoints.forEach((p, i) => {

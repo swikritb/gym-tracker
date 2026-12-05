@@ -23,14 +23,6 @@ export type RoutineDay = {
 /** Status of a single calendar day for streak purposes. */
 export type DayStatus = "trained" | "rest" | "missed" | "today" | "future" | "before";
 
-export type LogEntry = {
-  exerciseId: string;
-  date: DateString;
-  weightKg: number;
-  reps: number | null;
-  done: boolean;
-};
-
 export type Profile = {
   id: string;
   displayName: string | null;

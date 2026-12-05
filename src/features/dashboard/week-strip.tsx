@@ -7,7 +7,7 @@ import type { DashboardData } from "./data";
 
 export function WeekStrip({ week }: Pick<DashboardData, "week">) {
   return (
-    <Card aria-labelledby="week-h" className="animate-rise [animation-delay:200ms] md:col-span-12">
+    <Card aria-labelledby="week-h" className="animate-rise md:col-span-12">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 id="week-h" className="text-lg font-semibold sm:text-xl">
           This week

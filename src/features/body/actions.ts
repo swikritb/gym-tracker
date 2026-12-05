@@ -33,7 +33,7 @@ export async function logBodyWeight(_prev: FormState, formData: FormData): Promi
     unstable_rethrow(e);
     return { ok: false, message: e instanceof Error ? e.message : "Couldn't save. Try again." };
   }
-  revalidatePath("/", "layout");
+  revalidateBody();
   return { ok: true, message: "Saved" };
 }
 
@@ -48,6 +48,12 @@ export async function deleteBodyWeight(date: string): Promise<{ ok: boolean; mes
     unstable_rethrow(e);
     return { ok: false, message: e instanceof Error ? e.message : "Couldn't delete. Try again." };
   }
-  revalidatePath("/", "layout");
+  revalidateBody();
   return { ok: true };
+}
+
+/** Body weight shows on Home and the Body page only. */
+function revalidateBody() {
+  revalidatePath("/");
+  revalidatePath("/body");
 }

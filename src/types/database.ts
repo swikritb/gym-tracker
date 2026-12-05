@@ -137,8 +137,31 @@ export type Database = {
         ];
       };
     };
-    Views: { [_ in never]: never };
+    Views: {
+      lift_points: {
+        Row: {
+          user_id: string;
+          exercise_id: string;
+          date: string;
+          weight_kg: number;
+          reps: number | null;
+          prev_best: number | null;
+          is_pr: boolean;
+        };
+        Relationships: [];
+      };
+      exercise_stats: {
+        Row: { user_id: string; exercise_id: string; sessions: number; best_kg: number };
+        Relationships: [];
+      };
+    };
     Functions: {
+      trained_dates: { Args: never; Returns: string[] };
+      user_today: { Args: never; Returns: string };
+      dashboard_stats: { Args: never; Returns: Json };
+      workout_for: { Args: { p_date: string }; Returns: string };
+      log_exercise: { Args: { p_date: string; p_exercise_id: string; p_weight_kg: number; p_done: boolean }; Returns: undefined };
+      save_weight_draft: { Args: { p_date: string; p_exercise_id: string; p_weight_kg: number }; Returns: undefined };
       is_admin: { Args: never; Returns: boolean };
       admin_overview: {
         Args: never;

@@ -1,62 +1,96 @@
 import "server-only";
 import { cache } from "react";
 import { requireUser } from "@/lib/supabase/server";
-import type { DateString, LogEntry } from "@/types/domain";
+import type { DateString } from "@/types/domain";
 
-const PAGE = 1000; // PostgREST's default max rows per request
+/** One completed session of an exercise. `isPr`: beat every earlier weight (the first ever is a baseline). */
+export type SessionPoint = { date: DateString; weightKg: number; reps: number | null; isPr: boolean };
+
+export type PersonalRecord = { exerciseId: string; date: DateString; weightKg: number; previousKg: number };
+
+export type DashboardStats = {
+  /** Today in the user's timezone, as the database sees it. */
+  today: DateString;
+  /** The 4 most-trained exercises: last 12 sessions each, plus the all-time best. */
+  lifts: { id: string; bestKg: number; points: SessionPoint[] }[];
+  /** The 4 newest personal records. */
+  records: PersonalRecord[];
+  /** Best completed weight per exercise before today. */
+  bestBefore: Map<string, number>;
+  /** Most recent weight entered per exercise before today (ticked or not). */
+  lastBefore: Map<string, number>;
+  todayLogs: { exerciseId: string; weightKg: number; reps: number | null; done: boolean }[];
+  finishedToday: boolean;
+  trainedDates: Set<DateString>;
+};
+
+type RawStats = {
+  today: string;
+  lifts: { id: string; bestKg: number | string; points: { date: string; weightKg: number | string; reps: number | null; isPr: boolean }[] }[];
+  records: { exerciseId: string; date: string; weightKg: number | string; previousKg: number | string }[];
+  bestBefore: Record<string, number | string>;
+  lastBefore: Record<string, number | string>;
+  todayLogs: { exerciseId: string; weightKg: number | string; reps: number | null; done: boolean }[];
+  finishedToday: boolean;
+  trainedDates: string[];
+};
+
+const toMap = (o: Record<string, number | string>) => new Map(Object.entries(o).map(([k, v]) => [k, Number(v)]));
 
 /**
- * Every exercise log with its workout date, oldest first.
- * Paged so it keeps working past PostgREST's 1000-row cap
- * (a few years of daily training for one person).
+ * Everything the dashboard shows, worked out in the database in one round
+ * trip (see dashboard_stats in supabase/migrations/20261207000000_stats.sql),
+ * so it stays fast however long the training history gets.
  */
-export const getLogs = cache(async (): Promise<LogEntry[]> => {
+export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
   const { supabase } = await requireUser();
-  const all: LogEntry[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from("exercise_logs")
-      .select("exercise_id, weight_kg, reps, done, workout:workouts!exercise_logs_workout_fk!inner(workout_date)")
-      .order("id")
-      .range(from, from + PAGE - 1);
-    if (error) throw new Error(`Could not load workout history: ${error.message}`);
-    for (const row of data) {
-      if (!row.workout) continue;
-      all.push({
-        exerciseId: row.exercise_id,
-        date: row.workout.workout_date,
-        weightKg: Number(row.weight_kg),
-        reps: row.reps,
-        done: row.done,
-      });
-    }
-    if (data.length < PAGE) break;
-  }
-  return all.sort((a, b) => a.date.localeCompare(b.date));
+  const { data, error } = await supabase.rpc("dashboard_stats");
+  if (error) throw new Error(`Could not load your stats: ${error.message}`);
+  const raw = data as unknown as RawStats;
+  return {
+    today: raw.today,
+    lifts: raw.lifts.map((l) => ({
+      id: l.id,
+      bestKg: Number(l.bestKg),
+      points: l.points.map((p) => ({ date: p.date, weightKg: Number(p.weightKg), reps: p.reps, isPr: p.isPr })),
+    })),
+    records: raw.records.map((r) => ({ exerciseId: r.exerciseId, date: r.date, weightKg: Number(r.weightKg), previousKg: Number(r.previousKg) })),
+    bestBefore: toMap(raw.bestBefore),
+    lastBefore: toMap(raw.lastBefore),
+    todayLogs: raw.todayLogs.map((l) => ({ exerciseId: l.exerciseId, weightKg: Number(l.weightKg), reps: l.reps, done: l.done })),
+    finishedToday: raw.finishedToday,
+    trainedDates: new Set(raw.trainedDates),
+  };
 });
 
 /** Dates the user trained: any exercise ticked off, or the workout marked finished. */
 export const getTrainedDates = cache(async (): Promise<Set<DateString>> => {
   const { supabase } = await requireUser();
-  const [logs, finished] = await Promise.all([
-    getLogs(),
-    supabase.from("workouts").select("workout_date").not("completed_at", "is", null),
-  ]);
-  if (finished.error) throw new Error(`Could not load workouts: ${finished.error.message}`);
-  const dates = new Set<DateString>();
-  for (const l of logs) if (l.done) dates.add(l.date);
-  for (const w of finished.data) dates.add(w.workout_date);
-  return dates;
+  const { data, error } = await supabase.rpc("trained_dates");
+  if (error) throw new Error(`Could not load workouts: ${error.message}`);
+  return new Set(data);
 });
 
-/** Whether the workout on `date` was marked finished. */
-export async function isWorkoutFinished(date: DateString): Promise<boolean> {
+/** Exercises the user has completed at least once, most-trained first. */
+export const getExerciseStats = cache(async () => {
   const { supabase } = await requireUser();
   const { data, error } = await supabase
-    .from("workouts")
-    .select("completed_at")
-    .eq("workout_date", date)
-    .maybeSingle();
-  if (error) throw new Error(`Could not load today's workout: ${error.message}`);
-  return Boolean(data?.completed_at);
+    .from("exercise_stats")
+    .select("exercise_id, sessions, best_kg")
+    .order("sessions", { ascending: false })
+    .order("exercise_id");
+  if (error) throw new Error(`Could not load your stats: ${error.message}`);
+  return data.map((r) => ({ exerciseId: r.exercise_id, sessions: r.sessions, bestKg: Number(r.best_kg) }));
+});
+
+/** Every completed session of one exercise, oldest first. */
+export async function getLiftHistory(exerciseId: string): Promise<SessionPoint[]> {
+  const { supabase } = await requireUser();
+  const { data, error } = await supabase
+    .from("lift_points")
+    .select("date, weight_kg, reps, is_pr")
+    .eq("exercise_id", exerciseId)
+    .order("date");
+  if (error) throw new Error(`Could not load workout history: ${error.message}`);
+  return data.map((r) => ({ date: r.date, weightKg: Number(r.weight_kg), reps: r.reps, isPr: r.is_pr }));
 }

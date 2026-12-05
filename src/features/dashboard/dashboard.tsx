@@ -35,7 +35,7 @@ export async function Dashboard() {
       </header>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-        <Card aria-labelledby="today-h" className="animate-rise [animation-delay:60ms] md:col-span-12 lg:col-span-8">
+        <Card aria-labelledby="today-h" className="animate-rise md:col-span-12 lg:col-span-8">
           {!data.hasRoutine ? (
             <SetupRoutine />
           ) : data.isRestDay ? (

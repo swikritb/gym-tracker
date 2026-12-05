@@ -4,8 +4,10 @@ import { Background } from "@/components/layout/background";
 import "./globals.css";
 
 const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
-const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"] });
+// Only Geist (body text) is preloaded; the heading and mono faces load just after
+// first paint, so they don't compete with the page's own CSS and JS on a cold start.
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"], preload: false });
+const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"], preload: false });
 
 export const metadata: Metadata = {
   title: { default: "RepsLift", template: "%s · RepsLift" },
