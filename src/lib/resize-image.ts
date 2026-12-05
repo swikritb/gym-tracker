@@ -16,7 +16,7 @@ export async function resizeImage(file: File, maxSide = 1280, quality = 0.85): P
   }
 
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  if (scale === 1 && file.size <= 500 * 1024) {
+  if (scale === 1 && file.size <= 200 * 1024) {
     bitmap.close();
     return file;
   }

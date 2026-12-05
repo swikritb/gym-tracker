@@ -2,31 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
-import { requireUser, type ServerClient } from "@/lib/supabase/server";
-import { todayIn } from "@/lib/dates";
-import { getProfile } from "@/services/profile";
+import { requireUser } from "@/lib/supabase/server";
 import { finishWorkoutSchema, saveLogSchema, weightDraftSchema, type SaveLogInput, type WeightDraftInput } from "@/schemas/workout";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
-async function ensureWorkout(supabase: ServerClient, date: string, title?: string | null) {
-  const { data, error } = await supabase
-    .from("workouts")
-    .upsert({ workout_date: date, ...(title !== undefined ? { title } : {}) }, { onConflict: "user_id,workout_date" })
-    .select("id")
-    .single();
-  if (error) throw new Error(error.message);
-  return data.id;
-}
-
-async function assertNotFuture(date: string) {
-  const profile = await getProfile();
-  if (date > todayIn(profile.timezone)) throw new Error("You can't log a workout in the future.");
-}
-
 /**
  * Saves the weight for one exercise on one day, and whether it was done.
- * Called when a row is ticked/unticked and (debounced) when the weight changes.
+ * Called when a row is ticked/unticked. One database call (log_exercise),
+ * which also creates the day's workout and refuses future dates.
  */
 export async function saveExerciseLog(input: SaveLogInput): Promise<ActionResult> {
   const parsed = saveLogSchema.safeParse(input);
@@ -35,37 +19,15 @@ export async function saveExerciseLog(input: SaveLogInput): Promise<ActionResult
 
   try {
     const { supabase } = await requireUser();
-    await assertNotFuture(date);
-
-    const { data: exercise, error: exErr } = await supabase
-      .from("exercises")
-      .select("target_sets, rep_max")
-      .eq("id", exerciseId)
-      .maybeSingle();
-    if (exErr) throw new Error(exErr.message);
-    if (!exercise) return { ok: false, error: "That exercise no longer exists." };
-
-    const workoutId = await ensureWorkout(supabase, date);
-    const { error } = await supabase.from("exercise_logs").upsert(
-      {
-        workout_id: workoutId,
-        exercise_id: exerciseId,
-        weight_kg: weightKg,
-        done,
-        sets: exercise.target_sets,
-        reps: exercise.rep_max,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "workout_id,exercise_id" },
-    );
+    const { error } = await supabase.rpc("log_exercise", { p_date: date, p_exercise_id: exerciseId, p_weight_kg: weightKg, p_done: done });
     if (error) throw new Error(error.message);
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login
     return { ok: false, error: e instanceof Error ? e.message : "Couldn't save. Try again." };
   }
 
-  // Ticking changes streaks, PRs and charts on other pages.
-  revalidatePath("/", "layout");
+  // Ticking changes the streak, PRs and charts — but not the routine or body pages.
+  revalidateStats();
   return { ok: true };
 }
 
@@ -76,30 +38,9 @@ export async function saveWeightDraft(input: WeightDraftInput): Promise<ActionRe
   const { date, exerciseId, weightKg } = parsed.data;
   try {
     const { supabase } = await requireUser();
-    await assertNotFuture(date);
-    const workoutId = await ensureWorkout(supabase, date);
-
-    // Only ever write the weight. A tick saved while this request was in
-    // flight must not be overwritten with a stale `done` value.
-    const updateWeight = async () => {
-      const { data, error } = await supabase
-        .from("exercise_logs")
-        .update({ weight_kg: weightKg, updated_at: new Date().toISOString() })
-        .eq("workout_id", workoutId)
-        .eq("exercise_id", exerciseId)
-        .select("id");
-      if (error) throw new Error(error.message);
-      return data.length > 0;
-    };
-
-    if (!(await updateWeight())) {
-      const { error } = await supabase
-        .from("exercise_logs")
-        .insert({ workout_id: workoutId, exercise_id: exerciseId, weight_kg: weightKg, done: false });
-      // 23505: a tick created the row in the meantime, so update just the weight.
-      if (error?.code === "23505") await updateWeight();
-      else if (error) throw new Error(error.message);
-    }
+    // Writes only the weight, so a tick saved at the same moment is never overwritten.
+    const { error } = await supabase.rpc("save_weight_draft", { p_date: date, p_exercise_id: exerciseId, p_weight_kg: weightKg });
+    if (error) throw new Error(error.message);
     return { ok: true };
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login
@@ -107,22 +48,30 @@ export async function saveWeightDraft(input: WeightDraftInput): Promise<ActionRe
   }
 }
 
+/** Pages that show workout stats. */
+function revalidateStats() {
+  revalidatePath("/");
+  revalidatePath("/streak");
+  revalidatePath("/progress");
+}
+
 export async function finishWorkout(input: { date: string; title: string | null }): Promise<ActionResult> {
   const parsed = finishWorkoutSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Invalid input" };
   try {
     const { supabase } = await requireUser();
-    await assertNotFuture(parsed.data.date);
-    const workoutId = await ensureWorkout(supabase, parsed.data.date, parsed.data.title);
+    // workout_for creates the day's workout if needed and refuses future dates.
+    const { data: workoutId, error: wErr } = await supabase.rpc("workout_for", { p_date: parsed.data.date });
+    if (wErr) throw new Error(wErr.message);
     const { error } = await supabase
       .from("workouts")
-      .update({ completed_at: new Date().toISOString() })
+      .update({ completed_at: new Date().toISOString(), title: parsed.data.title })
       .eq("id", workoutId);
     if (error) throw new Error(error.message);
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login
     return { ok: false, error: e instanceof Error ? e.message : "Couldn't save. Try again." };
   }
-  revalidatePath("/", "layout");
+  revalidateStats();
   return { ok: true };
 }

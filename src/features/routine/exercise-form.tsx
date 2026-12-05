@@ -7,7 +7,7 @@ import { Field, FormMessage, Input, inputClass } from "@/components/ui/field";
 import { cn } from "@/components/ui/cn";
 import { initialFormState } from "@/lib/action-state";
 import { resizeImage } from "@/lib/resize-image";
-import { IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/schemas/routine";
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, PHOTO_MAX_SIDE } from "@/lib/image-limits";
 import type { Exercise, Weekday } from "@/types/domain";
 import { deleteExercise, saveExercise } from "./actions";
 
@@ -39,7 +39,7 @@ export function ExerciseForm({ exercise, imageUrl, weekday, onDone }: Props) {
         return;
       }
       setPreparing(true);
-      const small = await resizeImage(image);
+      const small = await resizeImage(image, PHOTO_MAX_SIDE);
       setPreparing(false);
       if (small.size > MAX_IMAGE_BYTES) {
         setPhotoError("That photo is too large. Try a smaller one or a screenshot of it.");

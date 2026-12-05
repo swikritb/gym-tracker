@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { PageHeader } from "@/components/layout/page-header";
-import { requireUser } from "@/lib/supabase/server";
 import { todayIn, weekdayOf } from "@/lib/dates";
 import { RoutineEditor } from "@/features/routine/routine-editor";
 import { getProfile } from "@/services/profile";
@@ -22,15 +21,12 @@ export default function RoutinePage() {
 }
 
 async function Routine() {
-  const [{ supabase }, profile, routine, library] = await Promise.all([requireUser(), getProfile(), getRoutine(), getExercises()]);
+  const [profile, routine, library] = await Promise.all([getProfile(), getRoutine(), getExercises()]);
 
-  // Photos live in a private bucket: sign them in one batch request.
-  const paths = library.flatMap((e) => (e.imagePath ? [e.imagePath] : []));
+  // Photos are served from a stable, cacheable URL (app/photos/[...path]),
+  // so the phone downloads each one once instead of on every visit.
   const imageUrls: Record<string, string> = {};
-  if (paths.length) {
-    const { data } = await supabase.storage.from("exercise-images").createSignedUrls(paths, 60 * 60);
-    for (const s of data ?? []) if (s.path && s.signedUrl) imageUrls[s.path] = s.signedUrl;
-  }
+  for (const e of library) if (e.imagePath) imageUrls[e.imagePath] = `/photos/${e.imagePath}`;
 
   return <RoutineEditor routine={routine} library={library} imageUrls={imageUrls} todayWeekday={weekdayOf(todayIn(profile.timezone))} />;
 }

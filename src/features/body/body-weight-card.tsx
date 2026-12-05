@@ -10,7 +10,7 @@ import { WeightChange } from "./change";
 export function BodyWeightCard({ stats, today }: { stats: BodyWeightStats; today: string }) {
   const { latest } = stats;
   return (
-    <Card aria-labelledby="bw-h" className="animate-rise [animation-delay:160ms]">
+    <Card aria-labelledby="bw-h" className="animate-rise">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 id="bw-h" className="text-lg font-semibold sm:text-xl">
           <Link href="/body" className="hover:text-accent">

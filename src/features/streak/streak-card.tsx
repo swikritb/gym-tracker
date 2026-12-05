@@ -45,7 +45,7 @@ export function StreakLegend({ className }: { className?: string }) {
 
 export function StreakCard({ streak, strip }: Pick<DashboardData, "streak" | "strip">) {
   return (
-    <Card aria-labelledby="streak-h" className="animate-rise [animation-delay:120ms]">
+    <Card aria-labelledby="streak-h" className="animate-rise">
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 id="streak-h" className="text-lg font-semibold sm:text-xl">
           <Link href="/streak" className="hover:text-accent">

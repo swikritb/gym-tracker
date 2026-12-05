@@ -5,7 +5,7 @@ import type { DashboardData } from "./data";
 
 export function RecentPRs({ records }: Pick<DashboardData, "records">) {
   return (
-    <Card aria-labelledby="pr-h" className="animate-rise [animation-delay:320ms] md:col-span-4">
+    <Card aria-labelledby="pr-h" className="animate-rise md:col-span-4">
       <h2 id="pr-h" className="mb-2 text-lg font-semibold sm:text-xl">
         Recent PRs
       </h2>

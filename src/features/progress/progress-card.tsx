@@ -14,7 +14,7 @@ export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
   const lift = lifts.find((l) => l.id === selectedId) ?? lifts[0];
 
   return (
-    <Card aria-labelledby="prog-h" className="animate-rise [animation-delay:280ms] md:col-span-8">
+    <Card aria-labelledby="prog-h" className="animate-rise md:col-span-8">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 id="prog-h" className="text-lg font-semibold sm:text-xl">
           <Link href={lift ? `/progress?exercise=${lift.id}` : "/progress"} className="hover:text-accent">

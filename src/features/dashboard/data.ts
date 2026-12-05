@@ -1,11 +1,10 @@
 import "server-only";
-import { addDays, formatShort, startOfWeek, todayIn, WEEKDAY_SHORT, weekdayOf } from "@/lib/dates";
+import { addDays, formatShort, startOfWeek, WEEKDAY_SHORT, weekdayOf } from "@/lib/dates";
 import { formatTarget } from "@/lib/format";
-import { bestWeights, exerciseHistory, lastWeights, mostLogged, personalRecords } from "@/lib/records";
 import { computeStreak, statusRange, type StreakInput } from "@/lib/streak";
 import { bodyWeightStats } from "@/lib/body-weight";
 import { getBodyWeights } from "@/services/body-weight";
-import { getLogs, getTrainedDates, isWorkoutFinished } from "@/services/logs";
+import { getDashboardStats } from "@/services/logs";
 import { getProfile } from "@/services/profile";
 import { dayLabel, getExercises, getRoutine, restWeekdays } from "@/services/routine";
 import type { DateString, DayStatus } from "@/types/domain";
@@ -34,28 +33,25 @@ export type LiftSeries = {
 };
 
 export async function getDashboardData() {
-  const [profile, routine, logs, trained, library, bodyWeights] = await Promise.all([
+  // All in parallel; the stats come pre-computed from the database.
+  const [profile, routine, stats, library, bodyWeights] = await Promise.all([
     getProfile(),
     getRoutine(),
-    getLogs(),
-    getTrainedDates(),
+    getDashboardStats(),
     getExercises(),
     getBodyWeights(),
   ]);
-  const today = todayIn(profile.timezone);
+  const { today, trainedDates: trained } = stats;
   const todayWeekday = weekdayOf(today);
   const todayRoutine = routine[todayWeekday]!;
-  const finished = todayRoutine.exercises.length > 0 ? await isWorkoutFinished(today) : false;
+  const finished = todayRoutine.exercises.length > 0 && stats.finishedToday;
 
   // ---- today's workout
-  const before = logs.filter((l) => l.date < today);
-  const last = lastWeights(logs, today);
-  const bestBefore = bestWeights(before);
-  const todayLogs = new Map(logs.filter((l) => l.date === today).map((l) => [l.exerciseId, l]));
+  const todayLogs = new Map(stats.todayLogs.map((l) => [l.exerciseId, l]));
   const exercises: TodayExercise[] = todayRoutine.exercises.map((e) => {
     const log = todayLogs.get(e.id);
-    const lastKg = last.get(e.id) ?? null;
-    const bestKg = bestBefore.get(e.id) ?? null;
+    const lastKg = stats.lastBefore.get(e.id) ?? null;
+    const bestKg = stats.bestBefore.get(e.id) ?? null;
     const weight = log?.weightKg ?? lastKg;
     return {
       id: e.id,
@@ -101,11 +97,9 @@ export async function getDashboardData() {
 
   // ---- progress & PRs
   const names = new Map(library.map((e) => [e.id, e.name]));
-  const lifts: LiftSeries[] = mostLogged(logs, 4)
-    .map((id) => {
-      const history = exerciseHistory(logs, id);
-      const bestKg = Math.max(0, ...history.map((p) => p.weightKg));
-      const points = history.slice(-12).map((p) => ({ ...p, label: formatShort(p.date) }));
+  const lifts: LiftSeries[] = stats.lifts
+    .map(({ id, bestKg, points: raw }) => {
+      const points = raw.map((p) => ({ ...p, label: formatShort(p.date) }));
       let bestIndex = 0;
       points.forEach((p, i) => {
         if (p.weightKg >= points[bestIndex]!.weightKg) bestIndex = i;
@@ -114,9 +108,7 @@ export async function getDashboardData() {
     })
     .filter((l) => l.points.length > 0);
 
-  const records = personalRecords(logs)
-    .slice(0, 4)
-    .map((r) => ({ ...r, name: names.get(r.exerciseId) ?? "Exercise", label: r.date === today ? "Today" : formatShort(r.date) }));
+  const records = stats.records.map((r) => ({ ...r, name: names.get(r.exerciseId) ?? "Exercise", label: r.date === today ? "Today" : formatShort(r.date) }));
 
   const nextWorkout = findNextWorkout(routine, todayWeekday);
 
