@@ -3,18 +3,21 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentType } from "react";
-import { BarbellIcon, CalendarIcon, ChartIcon, FlameIcon, HomeIcon, UserIcon } from "@/components/icons";
+import { BarbellIcon, CalendarIcon, ChartIcon, FlameIcon, HomeIcon, ScaleIcon, UserIcon } from "@/components/icons";
 import { cn } from "@/components/ui/cn";
 
-type NavItem = { href: string; label: string; Icon: ComponentType<{ size?: number }> };
+type NavItem = { href: string; label: string; Icon: ComponentType<{ size?: number }>; desktopOnly?: boolean };
 
 const ITEMS: NavItem[] = [
   { href: "/", label: "Home", Icon: HomeIcon },
   { href: "/routine", label: "Routine", Icon: CalendarIcon },
   { href: "/progress", label: "Progress", Icon: ChartIcon },
-  { href: "/streak", label: "Streak", Icon: FlameIcon },
+  { href: "/body", label: "Body", Icon: ScaleIcon },
+  // Phones keep five tabs; the streak is one tap away from its card on Home.
+  { href: "/streak", label: "Streak", Icon: FlameIcon, desktopOnly: true },
   { href: "/profile", label: "Profile", Icon: UserIcon },
 ];
+const MOBILE_ITEMS = ITEMS.filter((i) => !i.desktopOnly);
 
 function useIsActive() {
   const pathname = usePathname();
@@ -29,7 +32,7 @@ export function SideRail() {
       aria-label="Primary"
       className="sticky top-0 hidden h-dvh w-[84px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-bg/55 py-6 backdrop-blur-md md:flex"
     >
-      <Link href="/" aria-label="Repline home" className="mb-6 grid size-10 place-items-center rounded-[3px] border border-accent/55 text-accent">
+      <Link href="/" aria-label="RepsLift home" className="mb-6 grid size-10 place-items-center rounded-[3px] border border-accent/55 text-accent">
         <BarbellIcon size={22} strokeWidth={1.8} />
       </Link>
       <nav className="flex w-full flex-col gap-1 px-3">
@@ -65,7 +68,7 @@ export function BottomNav() {
       className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-lg md:hidden"
     >
       <ul className="mx-auto grid max-w-lg grid-cols-5">
-        {ITEMS.map(({ href, label, Icon }) => {
+        {MOBILE_ITEMS.map(({ href, label, Icon }) => {
           const active = isActive(href);
           return (
             <li key={href}>

@@ -51,6 +51,12 @@ export const UserIcon = (p: IconProps) => (
     <path d="M5 20c1.2-3.6 3.8-5.5 7-5.5s5.8 1.9 7 5.5" />
   </Icon>
 );
+export const ScaleIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3.5" y="3.5" width="17" height="17" rx="3" />
+    <path d="M8 8.5a5.5 5.5 0 0 1 8 0l-2.2 2.6a2.5 2.5 0 0 0-3.6 0z" />
+  </Icon>
+);
 export const BarbellIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M6 6v12M3 9v6M18 6v12M21 9v6M6 12h12" />

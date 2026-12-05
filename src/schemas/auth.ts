@@ -16,3 +16,14 @@ export const profileSchema = z.object({
   displayName: z.string().trim().min(1, "Name can't be empty").max(50),
   timezone: z.string().trim().min(1).max(64),
 });
+
+export const forgotPasswordSchema = z.object({
+  email: z.email("Enter a valid email").trim().toLowerCase(),
+});
+
+export const newPasswordSchema = z
+  .object({
+    password: z.string().min(8, "Use at least 8 characters").max(72),
+    confirm: z.string(),
+  })
+  .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords don't match" });

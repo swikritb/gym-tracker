@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Repline — Gym tracker",
-    short_name: "Repline",
+    name: "RepsLift — Gym tracker",
+    short_name: "RepsLift",
     description: "Plan your week, log your lifts, keep your streak.",
     start_url: "/",
     scope: "/",

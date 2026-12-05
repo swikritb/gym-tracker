@@ -8,10 +8,10 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"] });
 
 export const metadata: Metadata = {
-  title: { default: "Repline", template: "%s · Repline" },
+  title: { default: "RepsLift", template: "%s · RepsLift" },
   description: "Plan your week, log your lifts, keep your streak.",
-  applicationName: "Repline",
-  appleWebApp: { capable: true, title: "Repline", statusBarStyle: "black-translucent" },
+  applicationName: "RepsLift",
+  appleWebApp: { capable: true, title: "RepsLift", statusBarStyle: "black-translucent" },
   formatDetection: { telephone: false },
 };
 

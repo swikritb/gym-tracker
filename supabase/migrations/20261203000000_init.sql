@@ -1,5 +1,5 @@
 -- =====================================================================
--- Repline — initial schema
+-- RepsLift — initial schema
 -- Every table is owned by a user and protected by Row Level Security.
 -- Weekdays use ISO order: 0 = Monday … 6 = Sunday.
 -- =====================================================================

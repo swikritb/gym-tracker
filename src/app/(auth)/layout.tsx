@@ -7,7 +7,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <span className="grid size-11 place-items-center rounded-[3px] border border-accent/55 text-accent">
           <BarbellIcon size={24} strokeWidth={1.8} />
         </span>
-        <span className="font-display text-2xl">Repline</span>
+        <span className="font-display text-2xl">RepsLift</span>
       </div>
       {children}
     </main>
