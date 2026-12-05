@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { BarbellIcon } from "@/components/icons";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -10,6 +11,14 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <span className="font-display text-2xl">RepsLift</span>
       </div>
       {children}
+      <p className="mt-10 flex gap-4 text-[13px] text-muted">
+        <Link href="/privacy" className="hover:text-accent">
+          Privacy
+        </Link>
+        <Link href="/terms" className="hover:text-accent">
+          Terms
+        </Link>
+      </p>
     </main>
   );
 }

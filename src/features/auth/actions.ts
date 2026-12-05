@@ -1,10 +1,12 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createClient, requireUser } from "@/lib/supabase/server";
 import { fromZodError, type FormState } from "@/lib/action-state";
 import { safeTimezone } from "@/lib/dates";
+import { OAUTH_TZ_COOKIE } from "@/lib/oauth";
 import { requestOrigin, sendPasswordResetEmail } from "@/lib/request-origin";
 import { forgotPasswordSchema, newPasswordSchema, profileSchema, signInSchema, signUpSchema } from "@/schemas/auth";
 
@@ -52,6 +54,21 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
   // With email confirmation off, Supabase signs the user in immediately.
   if (data.session) redirect("/routine");
   return { ok: true, message: "Check your email to confirm your account, then sign in." };
+}
+
+/** Starts "Continue with Google": sends the browser to Google, which returns to /auth/callback. */
+export async function signInWithGoogle(formData: FormData) {
+  const tz = safeTimezone(String(formData.get("timezone") ?? ""));
+  (await cookies()).set(OAUTH_TZ_COOKIE, tz, { httpOnly: true, sameSite: "lax", secure: true, path: "/auth", maxAge: 600 });
+
+  const origin = await requestOrigin();
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: `${origin}/auth/callback` },
+  });
+  if (error || !data.url) redirect("/login?error=google");
+  redirect(data.url);
 }
 
 export async function signOut() {
