@@ -13,6 +13,7 @@ Plan your weekly split, log the weight for each exercise in two taps, track pers
    - `20261203000000_init.sql` — tables, Row Level Security, sign-up trigger, private `exercise-images` bucket.
    - `20261204000000_body_weight_admin.sql` — body weight table, admin flag and admin functions.
    - `20261205000000_admin_not_disabled.sql` — a disabled admin loses admin rights straight away.
+   - `20261206000000_google_names.sql` — new Google accounts get their name from Google.
 3. **Authentication → URL Configuration**: set *Site URL* to your deployed URL and add `<your-url>/**` and `http://localhost:3000/**` to *Redirect URLs* (the `/**` is needed for password-reset links; add a preview deployment's URL the same way to test resets there).
 4. **Authentication → Email Templates → Confirm signup**: change the link to
    `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`
@@ -52,6 +53,16 @@ Import the repo in Vercel, add the two `NEXT_PUBLIC_SUPABASE_*` env vars and `SU
 2. For disable / delete / admin rights, add `SUPABASE_SECRET_KEY` (Project Settings → API Keys → **Secret** key) to `.env.local` and to Vercel's environment variables. It is server-only — never prefix it with `NEXT_PUBLIC_`. Without it the portal still works read-only, and reset emails still work.
 
 Notes: a disabled user's open session can last up to an hour (until its token expires); admins can't disable, delete or demote themselves.
+
+## Google sign-in
+
+1. **Google Cloud Console → Google Auth Platform**: create a *Web application* OAuth client with
+   - Authorized JavaScript origin: your site URL
+   - Authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`
+   and publish the app (Audience → Publish).
+2. **Supabase → Authentication → Sign In / Providers → Google**: enable, paste the client ID and secret.
+
+The button sends users to Google and back to `/auth/callback`. A Google account with the same email as an existing password account signs in to that account.
 
 ## Password reset
 
