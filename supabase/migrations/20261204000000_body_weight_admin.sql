@@ -1,5 +1,5 @@
 -- =====================================================================
--- Repline — body weight tracking + admin portal
+-- RepsLift — body weight tracking + admin portal
 -- Run after 20261203000000_init.sql.
 -- =====================================================================
 

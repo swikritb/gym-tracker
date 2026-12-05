@@ -32,7 +32,7 @@ export function SideRail() {
       aria-label="Primary"
       className="sticky top-0 hidden h-dvh w-[84px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-bg/55 py-6 backdrop-blur-md md:flex"
     >
-      <Link href="/" aria-label="Repline home" className="mb-6 grid size-10 place-items-center rounded-[3px] border border-accent/55 text-accent">
+      <Link href="/" aria-label="RepsLift home" className="mb-6 grid size-10 place-items-center rounded-[3px] border border-accent/55 text-accent">
         <BarbellIcon size={22} strokeWidth={1.8} />
       </Link>
       <nav className="flex w-full flex-col gap-1 px-3">

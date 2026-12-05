@@ -1,4 +1,4 @@
-# Repline — personal gym tracker
+# RepsLift — personal gym tracker
 
 Plan your weekly split, log the weight for each exercise in two taps, track personal records and body weight, and keep a **schedule-aware streak** (rest days never break it). Includes password reset and a small admin portal. Built mobile-first as an installable web app.
 
