@@ -8,7 +8,7 @@ Plan your weekly split, log the weight for each exercise in two taps, track pers
 
 ### 1. Supabase (free tier)
 
-1. Create a project at [supabase.com](https://supabase.com/dashboard).
+1. Create a project at [supabase.com](https://supabase.com/dashboard) in **South Asia (Mumbai)** — the same region as the Vercel functions (`bom1` in [`vercel.json`](vercel.json)). Keep the app and database in one region: every page makes several database calls, and each one crossing regions adds 100–200 ms.
 2. **SQL Editor** → run each file in [`supabase/migrations/`](supabase/migrations/) in order:
    - `20261203000000_init.sql` — tables, Row Level Security, sign-up trigger, private `exercise-images` bucket.
    - `20261204000000_body_weight_admin.sql` — body weight table, admin flag and admin functions.
@@ -29,7 +29,7 @@ Checks: `npm run lint`, `npm run typecheck`, `npm test`.
 
 ### 3. Deploy (Vercel)
 
-Import the repo in Vercel, add the two `NEXT_PUBLIC_SUPABASE_*` env vars, deploy. Then update the Supabase Site URL.
+Import the repo in Vercel, add the two `NEXT_PUBLIC_SUPABASE_*` env vars and `SUPABASE_SECRET_KEY`, deploy. Functions run in Mumbai (`bom1`), set in `vercel.json`; change it if your Supabase project is elsewhere. Then update the Supabase Site URL.
 
 **Install on your phone:** open the site → Share → *Add to Home Screen* (iOS) or ⋮ → *Install app* (Android).
 
