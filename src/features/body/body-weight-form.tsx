@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage, Input } from "@/components/ui/field";
 import { initialFormState } from "@/lib/action-state";
@@ -10,7 +10,7 @@ type Props = {
   today: string;
   /** Pre-fills the input so logging is usually one tap. */
   latestKg: number | null;
-  /** Compact = weight only, logged for today (dashboard). */
+  /** Compact = weight only, logged for the server's "today" (dashboard). */
   compact?: boolean;
 };
 
@@ -18,11 +18,15 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
   const [state, action, pending] = useActionState(logBodyWeight, initialFormState);
   const errors = state.fieldErrors ?? {};
   const weightError = errors.weightKg?.[0] ?? errors.date?.[0];
+  // Controlled, because React resets uncontrolled fields after every form
+  // action — even a failed one — which would silently switch the date back
+  // to today and overwrite today's entry on the next save.
+  const [weight, setWeight] = useState(latestKg === null ? "" : String(latestKg));
+  const [date, setDate] = useState(today);
 
   if (compact) {
     return (
       <form action={action} className="flex flex-col gap-2">
-        <input type="hidden" name="date" value={today} />
         <div className="flex gap-2">
           <label htmlFor="bw-quick" className="sr-only">
             Today’s body weight in kg
@@ -33,7 +37,8 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
               name="weightKg"
               inputMode="decimal"
               autoComplete="off"
-              defaultValue={latestKg ?? ""}
+              value={weight}
+              onChange={(e) => setWeight(e.target.value)}
               placeholder="e.g. 78.4"
               aria-invalid={Boolean(weightError)}
               className="pr-10 tabular-nums"
@@ -61,14 +66,15 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
           name="weightKg"
           inputMode="decimal"
           autoComplete="off"
-          defaultValue={latestKg ?? ""}
+          value={weight}
+          onChange={(e) => setWeight(e.target.value)}
           placeholder="e.g. 78.4"
           aria-invalid={Boolean(errors.weightKg)}
           className="tabular-nums"
         />
       </Field>
       <Field label="Date" htmlFor="bw-date" error={errors.date}>
-        <Input id="bw-date" name="date" type="date" defaultValue={today} max={today} aria-invalid={Boolean(errors.date)} />
+        <Input id="bw-date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} max={today} aria-invalid={Boolean(errors.date)} />
       </Field>
       <Button type="submit" disabled={pending}>
         {pending ? "Saving…" : "Save"}

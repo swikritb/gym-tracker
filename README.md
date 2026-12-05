@@ -12,7 +12,8 @@ Plan your weekly split, log the weight for each exercise in two taps, track pers
 2. **SQL Editor** → run each file in [`supabase/migrations/`](supabase/migrations/) in order:
    - `20261203000000_init.sql` — tables, Row Level Security, sign-up trigger, private `exercise-images` bucket.
    - `20261204000000_body_weight_admin.sql` — body weight table, admin flag and admin functions.
-3. **Authentication → URL Configuration**: set *Site URL* to your deployed URL (and add `http://localhost:3000` to *Redirect URLs*).
+   - `20261205000000_admin_not_disabled.sql` — a disabled admin loses admin rights straight away.
+3. **Authentication → URL Configuration**: set *Site URL* to your deployed URL and add `<your-url>/**` and `http://localhost:3000/**` to *Redirect URLs* (the `/**` is needed for password-reset links; add a preview deployment's URL the same way to test resets there).
 4. **Authentication → Email Templates → Confirm signup**: change the link to
    `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`
    (or turn off *Confirm email* under Sign In / Providers → Email, for a personal app).
@@ -41,7 +42,7 @@ Import the repo in Vercel, add the two `NEXT_PUBLIC_SUPABASE_*` env vars and `SU
 
 ## Admin portal
 
-`/admin` (linked from Profile for admins; a 404 for everyone else) shows user counts and every account — **account info and activity counts only**, never workouts, routines or body weight. Admins can send a password-reset email, disable/enable, delete, and grant/remove admin.
+`/admin` (linked from Profile for admins; everyone else gets the "not found" page) shows user counts and every account — **account info and activity counts only**, never workouts, routines or body weight. Admins can send a password-reset email, disable/enable, delete, and grant/remove admin.
 
 1. Make yourself the first admin in the SQL Editor:
    ```sql

@@ -98,7 +98,7 @@ export async function updatePassword(_prev: FormState, formData: FormData): Prom
   if (error) {
     return {
       ok: false,
-      message: error.code === "same_password" ? "Choose a password you haven't used here before." : error.message,
+      message: error.code === "same_password" ? "Your new password must be different from your current one." : error.message,
     };
   }
   return { ok: true, message: "Password updated." };

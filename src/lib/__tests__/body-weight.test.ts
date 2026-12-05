@@ -27,3 +27,21 @@ test("not enough history → change is null", () => {
   assert.equal(s.change7, null);
   assert.equal(s.change30, null);
 });
+
+test("a long gap isn't reported as a 7 / 30 day change", () => {
+  const s = bodyWeightStats([
+    { date: "2025-01-10", weightKg: 90 },
+    { date: "2026-12-04", weightKg: 80 },
+  ]);
+  assert.equal(s.change7, null);
+  assert.equal(s.change30, null);
+});
+
+test("reference entry at the edge of the window still counts", () => {
+  const s = bodyWeightStats([
+    { date: "2026-11-20", weightKg: 81 }, // exactly 14 days before
+    { date: "2026-12-04", weightKg: 80 },
+  ]);
+  assert.equal(s.change7, -1);
+  assert.equal(s.change30, null);
+});

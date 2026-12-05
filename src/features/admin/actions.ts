@@ -91,9 +91,15 @@ export async function deleteUserAccount(targetId: string): Promise<AdminResult> 
     const admin = createAdminClient();
     if (!admin) return { ok: false, message: NO_KEY };
 
-    // Photos aren't linked by foreign key, so remove the user's folder first.
-    const { data: files } = await admin.storage.from(BUCKET).list(g.targetId, { limit: 1000 });
-    if (files?.length) await admin.storage.from(BUCKET).remove(files.map((f) => `${g.targetId}/${f.name}`));
+    // Photos aren't linked by foreign key, and Supabase won't delete a user
+    // who still owns files, so empty their folder first (in pages of 1000).
+    for (;;) {
+      const { data: files, error: listError } = await admin.storage.from(BUCKET).list(g.targetId, { limit: 1000 });
+      if (listError) throw new Error(`Couldn't list their photos: ${listError.message}`);
+      if (!files.length) break;
+      const { error: removeError } = await admin.storage.from(BUCKET).remove(files.map((f) => `${g.targetId}/${f.name}`));
+      if (removeError) throw new Error(`Couldn't delete their photos: ${removeError.message}`);
+    }
 
     // Deleting the auth user cascades to every table (on delete cascade).
     const { error } = await admin.auth.admin.deleteUser(g.targetId);

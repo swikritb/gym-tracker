@@ -11,15 +11,19 @@ import { getProfile } from "@/services/profile";
 /** Logs (or replaces) the body weight for a day. */
 export async function logBodyWeight(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = bodyWeightSchema.safeParse({
-    date: formData.get("date"),
+    date: formData.get("date") ?? undefined,
     weightKg: String(formData.get("weightKg") ?? "").trim().replace(",", ".") || undefined,
   });
   if (!parsed.success) return fromZodError(parsed.error);
-  const { date, weightKg } = parsed.data;
+  const { weightKg } = parsed.data;
 
   try {
     const [{ supabase }, profile] = await Promise.all([requireUser(), getProfile()]);
-    if (date > todayIn(profile.timezone)) return { ok: false, fieldErrors: { date: ["That date is in the future."] } };
+    // Work out "today" here, not in the browser: an app left open past
+    // midnight would otherwise log against yesterday.
+    const today = todayIn(profile.timezone);
+    const date = parsed.data.date ?? today;
+    if (date > today) return { ok: false, fieldErrors: { date: ["That date is in the future."] } };
 
     const { error } = await supabase
       .from("body_weights")

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 
 /**
@@ -11,8 +11,13 @@ import { createBrowserSupabase } from "@/lib/supabase/client";
  */
 export function Recover() {
   const [error, setError] = useState<string | null>(null);
+  // StrictMode runs effects twice in development; the first run clears the
+  // hash, so only that run may read it.
+  const started = useRef(false);
 
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     const params = new URLSearchParams(window.location.hash.slice(1));
     // Drop the tokens from the address bar and history straight away.
     window.history.replaceState(null, "", window.location.pathname);
