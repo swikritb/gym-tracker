@@ -43,6 +43,9 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
   // component with fresh server data in `initial` (e.g. an exercise just added
   // on the Routine page). Take the new list — which exercises, their order,
   // names, last/best weights — but keep what the user has typed or ticked here.
+  // Rows typed in or ticked on this screen keep their local values; every
+  // other row takes the server's.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [prevInitial, setPrevInitial] = useState(initial);
   if (initial !== prevInitial) {
     setPrevInitial(initial);
@@ -50,7 +53,7 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
       const local = new Map(current.map((r) => [r.id, r]));
       return initial.map((fresh) => {
         const mine = local.get(fresh.id);
-        return mine ? { ...fresh, weight: mine.weight, done: mine.done, isNewPr: mine.isNewPr } : fresh;
+        return mine && touched.has(fresh.id) ? { ...fresh, weight: mine.weight, done: mine.done, isNewPr: mine.isNewPr } : fresh;
       });
     });
     if (initiallyFinished) setFinished(true);
@@ -77,8 +80,10 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
   const doneCount = rows.filter((r) => r.done).length;
   const nextId = rows.find((r) => !r.done)?.id;
 
-  const update = (id: string, patch: Partial<TodayExercise>) =>
+  const update = (id: string, patch: Partial<TodayExercise>) => {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    setTouched((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+  };
 
   const draft = useKeyedDebounce((exerciseId: string, weightKg: number) => {
     void saveWeightDraft({ date, exerciseId, weightKg }).then((res) => {

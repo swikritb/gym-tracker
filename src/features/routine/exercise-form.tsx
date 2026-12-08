@@ -40,7 +40,9 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
 
   // One exercise per name, so history and PRs never split in two.
   const others = library.filter((e) => e.id !== exercise?.id);
-  const duplicate = others.find((e) => sameExerciseName(e.name, name));
+  // Only a new or changed name is checked, so an older duplicate can still be edited.
+  const renamed = !exercise || !sameExerciseName(exercise.name, name);
+  const duplicate = renamed ? others.find((e) => sameExerciseName(e.name, name)) : undefined;
   const similar = duplicate ? [] : similarExercises(others, name);
 
   function addExisting(id: string) {

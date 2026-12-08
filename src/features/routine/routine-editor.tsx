@@ -221,7 +221,8 @@ function DayTitleForm({ weekday, title }: { weekday: Weekday; title: string | nu
 
 function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; library: Exercise[]; onDay: string[]; onDone: () => void }) {
   const [state, action, pending] = useActionState(addExistingToDay, initialFormState);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  // In the order ticked. Sent as hidden inputs, so ticks hidden by the search still count.
+  const [picked, setPicked] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   useEffect(() => {
     if (state.ok) onDone();
@@ -231,13 +232,7 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
   const q = query.trim().toLowerCase();
   const shown = q ? library.filter((e) => e.name.toLowerCase().includes(q)) : library;
   const addable = library.filter((e) => !already.has(e.id)).length;
-  const toggle = (id: string) =>
-    setPicked((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const toggle = (id: string) => setPicked((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
 
   if (addable === 0) {
     return <p className="pb-2 text-sm text-muted">Every exercise you have is already on {WEEKDAY_LONG[weekday]}.</p>;
@@ -245,6 +240,9 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
   return (
     <form action={action} className="flex flex-col gap-4">
       <input type="hidden" name="weekday" value={weekday} />
+      {picked.map((id) => (
+        <input key={id} type="hidden" name="exerciseId" value={id} />
+      ))}
       {library.length > 8 && (
         <input
           type="search"
@@ -269,9 +267,7 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
             >
               <input
                 type="checkbox"
-                name="exerciseId"
-                value={e.id}
-                checked={isOn || picked.has(e.id)}
+                checked={isOn || picked.includes(e.id)}
                 disabled={isOn}
                 onChange={() => toggle(e.id)}
                 className="size-4 accent-[var(--color-accent)]"
@@ -287,8 +283,8 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
         {shown.length === 0 && <p className="py-3 text-center text-sm text-muted">No exercises match “{query}”.</p>}
       </fieldset>
       <FormMessage ok={state.ok} message={state.ok ? undefined : state.message} />
-      <Button type="submit" disabled={pending || picked.size === 0} className="sticky bottom-0">
-        {pending ? "Adding…" : picked.size === 0 ? "Pick exercises to add" : `Add ${picked.size} ${picked.size === 1 ? "exercise" : "exercises"}`}
+      <Button type="submit" disabled={pending || picked.length === 0} className="sticky bottom-0">
+        {pending ? "Adding…" : picked.length === 0 ? "Pick exercises to add" : `Add ${picked.length} ${picked.length === 1 ? "exercise" : "exercises"}`}
       </Button>
     </form>
   );

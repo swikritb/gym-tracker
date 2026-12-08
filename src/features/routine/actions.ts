@@ -71,7 +71,10 @@ export async function saveExercise(_prev: FormState, formData: FormData): Promis
     // One exercise per name, so a lift's history and PRs never split in two.
     const { data: names, error: namesErr } = await supabase.from("exercises").select("id, name");
     if (namesErr) throw new Error(namesErr.message);
-    const clash = names.find((e) => e.id !== v.id && sameExerciseName(e.name, v.name));
+    // Editing without renaming is always allowed, even if an older duplicate exists.
+    const current = v.id ? names.find((e) => e.id === v.id) : undefined;
+    const renamed = !current || !sameExerciseName(current.name, v.name);
+    const clash = renamed ? names.find((e) => e.id !== v.id && sameExerciseName(e.name, v.name)) : undefined;
     if (clash) return { ok: false, fieldErrors: { name: [`You already have “${clash.name}”. Add that one instead.`] } };
 
     const fields = {
@@ -127,7 +130,7 @@ const addExistingSchema = z.object({
   exerciseIds: z.array(z.uuid()).min(1, "Pick at least one exercise.").max(50),
 });
 
-/** Adds one or more exercises from the library to a day, in the order picked. Ones already on the day are skipped. */
+/** Adds one or more exercises from the library to a day, in the order ticked. Ones already on the day are skipped. */
 export async function addExistingToDay(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = addExistingSchema.safeParse({ weekday: formData.get("weekday"), exerciseIds: formData.getAll("exerciseId") });
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Pick an exercise." };
