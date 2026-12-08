@@ -31,6 +31,7 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
   const closeSheet = useCallback(() => setSheet(null), []);
   const day = routine[selected]!;
   const isRest = day.items.length === 0;
+  const onDay = day.items.map((i) => i.exercise.id);
 
   return (
     <>
@@ -114,13 +115,15 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
         title={sheet?.mode === "edit" ? "Edit exercise" : sheet?.mode === "library" ? `Add to ${WEEKDAY_LONG[selected]}` : `New exercise · ${WEEKDAY_SHORT[selected]}`}
       >
         {sheet?.mode === "library" ? (
-          <LibraryPicker key={`lib-${selected}`} weekday={selected} library={library} onDay={day.items.map((i) => i.exercise.id)} onDone={closeSheet} />
+          <LibraryPicker key={`lib-${selected}`} weekday={selected} library={library} onDay={onDay} onDone={closeSheet} />
         ) : sheet ? (
           <ExerciseForm
             key={sheet.mode === "edit" ? sheet.exercise.id : `new-${selected}`}
             weekday={selected}
             exercise={sheet.mode === "edit" ? sheet.exercise : undefined}
             imageUrl={sheet.mode === "edit" && sheet.exercise.imagePath ? imageUrls[sheet.exercise.imagePath] : null}
+            library={library}
+            onDay={onDay}
             onDone={closeSheet}
           />
         ) : null}
@@ -218,32 +221,74 @@ function DayTitleForm({ weekday, title }: { weekday: Weekday; title: string | nu
 
 function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; library: Exercise[]; onDay: string[]; onDone: () => void }) {
   const [state, action, pending] = useActionState(addExistingToDay, initialFormState);
-  const available = library.filter((e) => !onDay.includes(e.id));
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState("");
   useEffect(() => {
     if (state.ok) onDone();
   }, [state, onDone]);
 
-  if (available.length === 0) {
-    return <p className="pb-2 text-sm text-muted">Every exercise you have is already on this day.</p>;
+  const already = new Set(onDay);
+  const q = query.trim().toLowerCase();
+  const shown = q ? library.filter((e) => e.name.toLowerCase().includes(q)) : library;
+  const addable = library.filter((e) => !already.has(e.id)).length;
+  const toggle = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  if (addable === 0) {
+    return <p className="pb-2 text-sm text-muted">Every exercise you have is already on {WEEKDAY_LONG[weekday]}.</p>;
   }
   return (
     <form action={action} className="flex flex-col gap-4">
       <input type="hidden" name="weekday" value={weekday} />
+      {library.length > 8 && (
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search your exercises"
+          aria-label="Search your exercises"
+          className={inputClass}
+        />
+      )}
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="label mb-2">Your exercises</legend>
-        {available.map((e, i) => (
-          <label key={e.id} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-[3px] border border-line px-3.5 has-checked:border-accent has-checked:bg-accent/8">
-            <input type="radio" name="exerciseId" value={e.id} defaultChecked={i === 0} className="size-4 accent-[var(--color-accent)]" />
-            <span className="flex-1">
-              <span className="block font-semibold">{e.name}</span>
-              <span className="text-[13px] text-muted">{formatTarget(e.targetSets, e.repMin, e.repMax)}</span>
-            </span>
-          </label>
-        ))}
+        <legend className="label mb-2">Pick one or more</legend>
+        {shown.map((e) => {
+          const isOn = already.has(e.id);
+          return (
+            <label
+              key={e.id}
+              className={cn(
+                "flex min-h-12 items-center gap-3 rounded-[3px] border border-line px-3.5",
+                isOn ? "opacity-55" : "cursor-pointer has-checked:border-accent has-checked:bg-accent/8",
+              )}
+            >
+              <input
+                type="checkbox"
+                name="exerciseId"
+                value={e.id}
+                checked={isOn || picked.has(e.id)}
+                disabled={isOn}
+                onChange={() => toggle(e.id)}
+                className="size-4 accent-[var(--color-accent)]"
+              />
+              <span className="flex-1">
+                <span className="block font-semibold">{e.name}</span>
+                <span className="text-[13px] text-muted">{formatTarget(e.targetSets, e.repMin, e.repMax)}</span>
+              </span>
+              {isOn && <span className="label">Already added</span>}
+            </label>
+          );
+        })}
+        {shown.length === 0 && <p className="py-3 text-center text-sm text-muted">No exercises match “{query}”.</p>}
       </fieldset>
       <FormMessage ok={state.ok} message={state.ok ? undefined : state.message} />
-      <Button type="submit" disabled={pending}>
-        {pending ? "Adding…" : "Add to day"}
+      <Button type="submit" disabled={pending || picked.size === 0} className="sticky bottom-0">
+        {pending ? "Adding…" : picked.size === 0 ? "Pick exercises to add" : `Add ${picked.size} ${picked.size === 1 ? "exercise" : "exercises"}`}
       </Button>
     </form>
   );

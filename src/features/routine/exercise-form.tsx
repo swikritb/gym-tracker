@@ -9,24 +9,51 @@ import { initialFormState } from "@/lib/action-state";
 import { resizeImage } from "@/lib/resize-image";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, PHOTO_MAX_SIDE } from "@/lib/image-limits";
 import type { Exercise, Weekday } from "@/types/domain";
-import { deleteExercise, saveExercise } from "./actions";
+import { WEEKDAY_LONG } from "@/lib/dates";
+import { sameExerciseName, similarExercises } from "@/lib/exercise-name";
+import { formatTarget } from "@/lib/format";
+import { addExistingToDay, deleteExercise, saveExercise } from "./actions";
 
 type Props = {
   exercise?: Exercise;
   imageUrl?: string | null;
   weekday: Weekday;
+  /** All the user's exercises, to catch duplicate names. */
+  library: Exercise[];
+  /** Exercise ids already on `weekday`. */
+  onDay: string[];
   onDone: () => void;
 };
 
-export function ExerciseForm({ exercise, imageUrl, weekday, onDone }: Props) {
+export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDone }: Props) {
   const [state, action, pending] = useActionState(saveExercise, initialFormState);
   const [removeImage, setRemoveImage] = useState(false);
   const [deleting, startDelete] = useTransition();
   const [deleteError, setDeleteError] = useState<string>();
   const [preparing, setPreparing] = useState(false);
   const [photoError, setPhotoError] = useState<string>();
+  const [name, setName] = useState(exercise?.name ?? "");
+  const [adding, startAdding] = useTransition();
+  const [addError, setAddError] = useState<string>();
   const errors = state.fieldErrors ?? {};
-  const busy = pending || preparing;
+  const busy = pending || preparing || adding;
+
+  // One exercise per name, so history and PRs never split in two.
+  const others = library.filter((e) => e.id !== exercise?.id);
+  const duplicate = others.find((e) => sameExerciseName(e.name, name));
+  const similar = duplicate ? [] : similarExercises(others, name);
+
+  function addExisting(id: string) {
+    setAddError(undefined);
+    const fd = new FormData();
+    fd.set("weekday", String(weekday));
+    fd.append("exerciseId", id);
+    startAdding(async () => {
+      const res = await addExistingToDay(initialFormState, fd);
+      if (res.ok) onDone();
+      else setAddError(res.message);
+    });
+  }
 
   // Shrink the photo before upload so it never hits the request size limit
   // (which would fail before the server could return a friendly error).
@@ -75,12 +102,37 @@ export function ExerciseForm({ exercise, imageUrl, weekday, onDone }: Props) {
           name="name"
           required
           maxLength={80}
-          defaultValue={exercise?.name}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Bench Press"
           autoComplete="off"
           aria-invalid={Boolean(errors.name)}
         />
       </Field>
+
+      {duplicate && (
+        <div role="status" className="-mt-2 rounded-[3px] border border-accent/50 bg-accent/8 p-3.5">
+          <p className="text-sm">
+            You already have <span className="font-semibold">{duplicate.name}</span>
+            <span className="text-muted"> · {formatTarget(duplicate.targetSets, duplicate.repMin, duplicate.repMax)}</span>
+          </p>
+          {exercise ? (
+            <p className="mt-1 text-[13px] text-muted">Pick a different name — two exercises can’t share one.</p>
+          ) : onDay.includes(duplicate.id) ? (
+            <p className="mt-1 text-[13px] text-muted">It’s already on {WEEKDAY_LONG[weekday]}.</p>
+          ) : (
+            <Button variant="ghost" onClick={() => addExisting(duplicate.id)} disabled={busy} className="mt-2.5 min-h-10 w-full sm:w-auto">
+              {adding ? "Adding…" : `Add it to ${WEEKDAY_LONG[weekday]}`}
+            </Button>
+          )}
+          {addError && <p className="mt-2 text-[13px] text-danger">{addError}</p>}
+        </div>
+      )}
+      {!exercise && similar.length > 0 && (
+        <p className="-mt-2 text-[13px] text-muted">
+          Similar: {similar.map((e) => e.name).join(", ")}
+        </p>
+      )}
 
       <div className="grid grid-cols-3 gap-3">
         <Field label="Sets" htmlFor="ex-sets" error={errors.targetSets}>
@@ -136,7 +188,7 @@ export function ExerciseForm({ exercise, imageUrl, weekday, onDone }: Props) {
         ) : (
           <span />
         )}
-        <Button type="submit" disabled={busy || deleting}>
+        <Button type="submit" disabled={busy || deleting || Boolean(duplicate)}>
           {preparing ? "Preparing photo…" : pending ? "Saving…" : exercise ? "Save changes" : "Add exercise"}
         </Button>
       </div>

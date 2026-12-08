@@ -12,6 +12,7 @@ import {
   weekdaySchema,
 } from "@/schemas/routine";
 import { z } from "zod";
+import { sameExerciseName } from "@/lib/exercise-name";
 
 const BUCKET = "exercise-images";
 const EXT: Record<(typeof IMAGE_TYPES)[number], string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
@@ -66,6 +67,13 @@ export async function saveExercise(_prev: FormState, formData: FormData): Promis
 
   try {
     const { supabase, userId } = await requireUser();
+
+    // One exercise per name, so a lift's history and PRs never split in two.
+    const { data: names, error: namesErr } = await supabase.from("exercises").select("id, name");
+    if (namesErr) throw new Error(namesErr.message);
+    const clash = names.find((e) => e.id !== v.id && sameExerciseName(e.name, v.name));
+    if (clash) return { ok: false, fieldErrors: { name: [`You already have “${clash.name}”. Add that one instead.`] } };
+
     const fields = {
       name: v.name,
       target_sets: v.targetSets,
@@ -114,23 +122,35 @@ export async function saveExercise(_prev: FormState, formData: FormData): Promis
   }
 }
 
-const addExistingSchema = z.object({ weekday: weekdaySchema, exerciseId: z.uuid() });
+const addExistingSchema = z.object({
+  weekday: weekdaySchema,
+  exerciseIds: z.array(z.uuid()).min(1, "Pick at least one exercise.").max(50),
+});
 
-/** Adds an exercise from the library to another day. */
+/** Adds one or more exercises from the library to a day, in the order picked. Ones already on the day are skipped. */
 export async function addExistingToDay(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = addExistingSchema.safeParse({ weekday: formData.get("weekday"), exerciseId: formData.get("exerciseId") });
-  if (!parsed.success) return { ok: false, message: "Pick an exercise." };
+  const parsed = addExistingSchema.safeParse({ weekday: formData.get("weekday"), exerciseIds: formData.getAll("exerciseId") });
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Pick an exercise." };
   try {
     const { supabase } = await requireUser();
-    const { weekday, exerciseId } = parsed.data;
+    const { weekday } = parsed.data;
+    const [{ data: onDay, error: dayErr }, start] = await Promise.all([
+      supabase.from("routine_items").select("exercise_id").eq("weekday", weekday),
+      nextPosition(supabase, weekday),
+    ]);
+    if (dayErr) throw new Error(dayErr.message);
+    const already = new Set(onDay.map((r) => r.exercise_id));
+    const toAdd = [...new Set(parsed.data.exerciseIds)].filter((id) => !already.has(id));
+    if (toAdd.length === 0) return { ok: false, message: "Those exercises are already on this day." };
+
     const { error } = await supabase
       .from("routine_items")
-      .insert({ weekday, exercise_id: exerciseId, position: await nextPosition(supabase, weekday) });
+      .insert(toAdd.map((exerciseId, i) => ({ weekday, exercise_id: exerciseId, position: start + i })));
     if (error) {
-      if (error.code === "23505") return { ok: false, message: "That exercise is already on this day." };
+      if (error.code === "23505") return { ok: false, message: "One of those exercises is already on this day." };
       throw new Error(error.message);
     }
-    return done("Added");
+    return done(toAdd.length === 1 ? "Added 1 exercise" : `Added ${toAdd.length} exercises`);
   } catch (e) {
     return fail(e);
   }

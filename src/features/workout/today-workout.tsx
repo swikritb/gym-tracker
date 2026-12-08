@@ -38,6 +38,23 @@ type Props = {
 export function TodayWorkout({ date, timezone, title, initial, initiallyFinished, nextStreak }: Props) {
   const [rows, setRows] = useState(initial);
   const [finished, setFinished] = useState(initiallyFinished);
+
+  // Next keeps recently visited pages alive, so coming back to Home reuses this
+  // component with fresh server data in `initial` (e.g. an exercise just added
+  // on the Routine page). Take the new list — which exercises, their order,
+  // names, last/best weights — but keep what the user has typed or ticked here.
+  const [prevInitial, setPrevInitial] = useState(initial);
+  if (initial !== prevInitial) {
+    setPrevInitial(initial);
+    setRows((current) => {
+      const local = new Map(current.map((r) => [r.id, r]));
+      return initial.map((fresh) => {
+        const mine = local.get(fresh.id);
+        return mine ? { ...fresh, weight: mine.weight, done: mine.done, isNewPr: mine.isNewPr } : fresh;
+      });
+    });
+    if (initiallyFinished) setFinished(true);
+  }
   const [finishing, setFinishing] = useState(false);
   const { toast, show, dismiss } = useToast();
   const router = useRouter();
