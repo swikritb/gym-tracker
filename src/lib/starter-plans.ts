@@ -51,7 +51,7 @@ const SESSIONS: Record<Exclude<PlanId, "custom">, Session[]> = {
 export const PLANS: { id: PlanId; name: string; blurb: string; bestFor: (days: number) => boolean }[] = [
   { id: "full-body", name: "Full body", blurb: "Whole body each session, alternating A / B.", bestFor: (n) => n <= 3 },
   { id: "upper-lower", name: "Upper / Lower", blurb: "Alternate upper-body and leg days.", bestFor: (n) => n === 4 },
-  { id: "ppl", name: "Push / Pull / Legs", blurb: "Chest & shoulders, back & arms, then legs.", bestFor: (n) => n === 3 || n >= 5 },
+  { id: "ppl", name: "Push / Pull / Legs", blurb: "Chest & shoulders, back & arms, then legs.", bestFor: (n) => n >= 5 },
   { id: "custom", name: "I’ll pick exercises myself", blurb: "Choose from common lifts or add your own.", bestFor: () => false },
 ];
 

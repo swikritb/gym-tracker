@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { CheckIcon, PlusIcon, XIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -18,6 +18,7 @@ import { createStarterRoutine } from "./actions";
 
 const ALL_DAYS: Weekday[] = [0, 1, 2, 3, 4, 5, 6];
 const PICK_LIST = Object.values(CATALOG);
+const MAX_PER_DAY = 30;
 
 export function SetupWizard({ firstName }: { firstName: string | null }) {
   const router = useRouter();
@@ -42,12 +43,20 @@ export function SetupWizard({ firstName }: { firstName: string | null }) {
     if (id === "custom") setActiveDay(sortedDays[0]!);
   }
 
+  // Blocks a second tap before the first one's "Setting up…" state shows.
+  const submitting = useRef(false);
   function create() {
+    if (submitting.current) return;
+    submitting.current = true;
     setError(undefined);
     startSaving(async () => {
       const res = await createStarterRoutine(week);
-      if (res.ok) router.replace("/");
-      else setError(res.error);
+      if (res.ok) {
+        router.replace("/");
+        return; // stay locked while leaving the page
+      }
+      submitting.current = false;
+      setError(res.error);
     });
   }
 
@@ -57,7 +66,13 @@ export function SetupWizard({ firstName }: { firstName: string | null }) {
         <div>
           <p className="label">Step {step} of 3</p>
           <h1 className="mt-2 font-display text-[34px] leading-none sm:text-4xl">
-            {step === 1 ? (firstName ? `Hi ${firstName}. Which days do you train?` : "Which days do you train?") : step === 2 ? "Pick a starting plan" : "Your week"}
+            {step === 1
+              ? firstName
+                ? `Hi ${firstName}. Which days do you train?`
+                : "Which days do you train?"
+              : step === 2
+                ? "Pick a starting plan"
+                : "Your week"}
           </h1>
         </div>
         <Link href="/routine" className="shrink-0 pt-1 text-[13px] text-muted underline-offset-4 hover:text-accent hover:underline">
@@ -99,22 +114,26 @@ export function SetupWizard({ firstName }: { firstName: string | null }) {
 
       {step === 2 && (
         <>
-          <div role="radiogroup" aria-label="Starting plan" className="flex flex-col gap-2">
+          <div role="group" aria-label="Starting plan" className="flex flex-col gap-2">
             {PLANS.map((p) => {
               const selected = plan === p.id;
               return (
                 <button
                   key={p.id}
                   type="button"
-                  role="radio"
-                  aria-checked={selected}
+                  aria-pressed={selected}
                   onClick={() => choosePlan(p.id)}
                   className={cn(
                     "flex items-start gap-3 rounded-[4px] border p-4 text-left transition-colors",
                     selected ? "border-accent bg-accent/8" : "border-line bg-surface-solid/50 hover:border-line-strong",
                   )}
                 >
-                  <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border", selected ? "border-accent bg-accent text-on-accent" : "border-line-strong")}>
+                  <span
+                    className={cn(
+                      "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border",
+                      selected ? "border-accent bg-accent text-on-accent" : "border-line-strong",
+                    )}
+                  >
                     {selected && <CheckIcon size={13} />}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -140,7 +159,7 @@ export function SetupWizard({ firstName }: { firstName: string | null }) {
               <li key={d.weekday} className="py-3 first:pt-0 last:pb-0">
                 <p className="flex items-baseline gap-2">
                   <span className="label w-10 shrink-0">{WEEKDAY_SHORT[d.weekday]}</span>
-                  <span className="font-semibold">{d.title ?? `${d.exercises.length} exercises`}</span>
+                  <span className="font-semibold">{d.title ?? `${d.exercises.length} ${d.exercises.length === 1 ? "exercise" : "exercises"}`}</span>
                 </p>
                 <p className="mt-1 ml-12 text-[13px] text-muted">{d.exercises.map((e) => e.name).join(" · ")}</p>
               </li>
@@ -203,10 +222,13 @@ function CustomPicker({
   const day = days.includes(active) ? active : days[0]!;
   const chosen = picks[day] ?? [];
   const has = (name: string) => chosen.some((e) => sameExerciseName(e.name, name));
+  const full = chosen.length >= MAX_PER_DAY;
 
   const toggle = (e: StarterExercise) =>
     onPicks((prev) => {
       const list = prev[day] ?? [];
+      const removing = list.some((x) => sameExerciseName(x.name, e.name));
+      if (!removing && list.length >= MAX_PER_DAY) return prev;
       return { ...prev, [day]: list.some((x) => sameExerciseName(x.name, e.name)) ? list.filter((x) => !sameExerciseName(x.name, e.name)) : [...list, e] };
     });
 
@@ -222,13 +244,12 @@ function CustomPicker({
 
   return (
     <Card>
-      <div role="tablist" aria-label="Training day" className="mb-4 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
+      <div role="group" aria-label="Training day" className="mb-4 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
         {days.map((d) => (
           <button
             key={d}
             type="button"
-            role="tab"
-            aria-selected={d === day}
+            aria-pressed={d === day}
             onClick={() => onActive(d)}
             className={cn(
               "flex h-10 shrink-0 items-center gap-1.5 rounded-[2px] border px-3 text-[13px]",
@@ -249,11 +270,12 @@ function CustomPicker({
               key={e.name}
               type="button"
               aria-pressed={on}
+              disabled={!on && full}
               onClick={() => toggle(e)}
               title={formatTarget(e.targetSets, e.repMin, e.repMax)}
               className={cn(
                 "flex h-10 items-center gap-1.5 rounded-[2px] border px-3 text-[13px] transition-colors",
-                on ? "border-accent bg-accent/12 text-accent" : "border-line-strong text-muted hover:text-text",
+                on ? "border-accent bg-accent/12 text-accent" : "border-line-strong text-muted hover:text-text disabled:opacity-40 disabled:hover:text-muted",
               )}
             >
               {on ? <CheckIcon size={13} /> : <PlusIcon size={13} />}
@@ -270,12 +292,21 @@ function CustomPicker({
           addOwn();
         }}
       >
-        <input value={own} onChange={(e) => setOwn(e.target.value)} maxLength={80} placeholder="Add your own exercise" aria-label="Add your own exercise" className={inputClass} />
-        <Button type="submit" variant="ghost" disabled={!own.trim()} className="shrink-0">
+        <input
+          value={own}
+          onChange={(e) => setOwn(e.target.value)}
+          maxLength={80}
+          placeholder="Add your own exercise"
+          aria-label="Add your own exercise"
+          className={inputClass}
+        />
+        <Button type="submit" variant="ghost" disabled={!own.trim() || full} className="shrink-0">
           Add
         </Button>
       </form>
-      <p className="mt-3 text-[12px] text-muted">New exercises start at 3 × 8–12. Change targets any time in Routine.</p>
+      <p className="mt-3 text-[12px] text-muted">
+        {full ? `That's the limit of ${MAX_PER_DAY} exercises for one day.` : "New exercises start at 3 × 8–12. Change targets any time in Routine."}
+      </p>
     </Card>
   );
 }

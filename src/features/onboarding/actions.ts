@@ -21,7 +21,7 @@ const planSchema = z
     z.object({
       weekday: weekdaySchema,
       title: z.string().trim().max(40).nullable(),
-      exercises: z.array(exerciseSchema).min(1, "Add at least one exercise to each training day.").max(30),
+      exercises: z.array(exerciseSchema).min(1, "Add at least one exercise to each training day.").max(30, "A day can have up to 30 exercises."),
     }),
   )
   .min(1, "Pick at least one training day.")
@@ -58,22 +58,25 @@ export async function createStarterRoutine(input: StarterPlanInput): Promise<{ o
     for (const e of days.flatMap((d) => d.exercises)) {
       if (!findId(e.name) && !toCreate.some((c) => sameExerciseName(c.name, e.name))) toCreate.push(e);
     }
+    const created: string[] = [];
     if (toCreate.length) {
       const { data, error } = await supabase
         .from("exercises")
         .insert(toCreate.map((e) => ({ name: e.name, target_sets: e.targetSets, rep_min: e.repMin, rep_max: e.repMax })))
         .select("id, name");
       if (error) throw new Error(error.message);
-      for (const e of data) ids.set(e.name, e.id);
+      for (const e of data) {
+        ids.set(e.name, e.id);
+        created.push(e.id);
+      }
     }
 
-    const titled = days.filter((d) => d.title);
-    if (titled.length) {
-      const { error } = await supabase
-        .from("routine_days")
-        .upsert(titled.map((d) => ({ weekday: d.weekday, title: d.title })), { onConflict: "user_id,weekday" });
-      if (error) throw new Error(error.message);
-    }
+    // Every chosen day gets this plan's title, or none (clears an old one).
+    const titles = await supabase.from("routine_days").upsert(
+      days.map((d) => ({ weekday: d.weekday, title: d.title })),
+      { onConflict: "user_id,weekday" },
+    );
+    if (titles.error) throw new Error(titles.error.message);
 
     const rows = days.flatMap((d) => {
       const seen = new Set<string>();
@@ -85,7 +88,12 @@ export async function createStarterRoutine(input: StarterPlanInput): Promise<{ o
       });
     });
     const { error } = await supabase.from("routine_items").insert(rows);
-    if (error) throw new Error(error.message);
+    if (error) {
+      // Don't leave the exercises behind (e.g. the same plan saved twice at once).
+      if (created.length) await supabase.from("exercises").delete().in("id", created);
+      if (error.code === "23505") return { ok: false, error: "Your week is already set up — edit it on the Routine page." };
+      throw new Error(error.message);
+    }
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login
     return { ok: false, error: e instanceof Error ? e.message : "Couldn't save your plan. Try again." };
