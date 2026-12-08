@@ -75,12 +75,17 @@ function SetupRoutine() {
           Set up your weekly routine
         </h2>
         <p className="mt-1 max-w-md text-sm text-muted">
-          Add exercises to the days you train. Days you leave empty become rest days — they never break your streak.
+          Pick your training days and a starting plan — it takes a minute. Rest days never break your streak.
         </p>
       </div>
-      <Link href="/routine" className={buttonClass("accent")}>
-        Plan my week
-      </Link>
+      <div className="flex flex-wrap items-center gap-4">
+        <Link href="/welcome" className={buttonClass("accent")}>
+          Set up my week
+        </Link>
+        <Link href="/routine" className="text-[13px] text-muted underline-offset-4 hover:text-accent hover:underline">
+          or build it from scratch
+        </Link>
+      </div>
     </div>
   );
 }

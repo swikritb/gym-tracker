@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     const supabase = await createClient();
     const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
     if (!error) {
-      url.pathname = "/routine";
+      url.pathname = "/welcome";
       return NextResponse.redirect(url);
     }
   }

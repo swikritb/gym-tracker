@@ -52,7 +52,7 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
   if (error) return { ok: false, message: error.message };
 
   // With email confirmation off, Supabase signs the user in immediately.
-  if (data.session) redirect("/routine");
+  if (data.session) redirect("/welcome");
   return { ok: true, message: "Check your email to confirm your account, then sign in." };
 }
 
