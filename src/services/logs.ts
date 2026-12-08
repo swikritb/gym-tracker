@@ -19,7 +19,19 @@ export type DashboardStats = {
   bestBefore: Map<string, number>;
   /** Most recent weight entered per exercise before today (ticked or not). */
   lastBefore: Map<string, number>;
-  todayLogs: { exerciseId: string; weightKg: number; reps: number | null; done: boolean }[];
+  /** Most recent session per exercise before today; `setList` is null for logs from before per-set logging. */
+  lastSessions: Map<
+    string,
+    { weightKg: number; reps: number | null; sets: number | null; setList: { weightKg: number; reps: number | null; done: boolean }[] | null }
+  >;
+  todayLogs: {
+    exerciseId: string;
+    weightKg: number;
+    reps: number | null;
+    done: boolean;
+    sets: number | null;
+    setList: { weightKg: number; reps: number | null; done: boolean }[] | null;
+  }[];
   finishedToday: boolean;
   trainedDates: Set<DateString>;
 };
@@ -30,7 +42,23 @@ type RawStats = {
   records: { exerciseId: string; date: string; weightKg: number | string; previousKg: number | string }[];
   bestBefore: Record<string, number | string>;
   lastBefore: Record<string, number | string>;
-  todayLogs: { exerciseId: string; weightKg: number | string; reps: number | null; done: boolean }[];
+  lastSessions?: Record<
+    string,
+    {
+      weightKg: number | string;
+      reps: number | null;
+      sets: number | null;
+      setList: { weightKg: number | string; reps: number | null; done?: boolean }[] | null;
+    }
+  >;
+  todayLogs: {
+    exerciseId: string;
+    weightKg: number | string;
+    reps: number | null;
+    done: boolean;
+    sets?: number | null;
+    setList?: { weightKg: number | string; reps: number | null; done: boolean }[] | null;
+  }[];
   finishedToday: boolean;
   trainedDates: string[];
 };
@@ -57,7 +85,25 @@ export const getDashboardStats = cache(async (): Promise<DashboardStats> => {
     records: raw.records.map((r) => ({ exerciseId: r.exerciseId, date: r.date, weightKg: Number(r.weightKg), previousKg: Number(r.previousKg) })),
     bestBefore: toMap(raw.bestBefore),
     lastBefore: toMap(raw.lastBefore),
-    todayLogs: raw.todayLogs.map((l) => ({ exerciseId: l.exerciseId, weightKg: Number(l.weightKg), reps: l.reps, done: l.done })),
+    lastSessions: new Map(
+      Object.entries(raw.lastSessions ?? {}).map(([id, s]) => [
+        id,
+        {
+          weightKg: Number(s.weightKg),
+          reps: s.reps,
+          sets: s.sets,
+          setList: s.setList?.map((x) => ({ weightKg: Number(x.weightKg), reps: x.reps, done: x.done ?? true })) ?? null,
+        },
+      ]),
+    ),
+    todayLogs: raw.todayLogs.map((l) => ({
+      exerciseId: l.exerciseId,
+      weightKg: Number(l.weightKg),
+      reps: l.reps,
+      done: l.done,
+      sets: l.sets ?? null,
+      setList: l.setList?.map((x) => ({ weightKg: Number(x.weightKg), reps: x.reps, done: x.done })) ?? null,
+    })),
     finishedToday: raw.finishedToday,
     trainedDates: new Set(raw.trainedDates),
   };
@@ -86,11 +132,7 @@ export const getExerciseStats = cache(async () => {
 /** Every completed session of one exercise, oldest first. */
 export async function getLiftHistory(exerciseId: string): Promise<SessionPoint[]> {
   const { supabase } = await requireUser();
-  const { data, error } = await supabase
-    .from("lift_points")
-    .select("date, weight_kg, reps, is_pr")
-    .eq("exercise_id", exerciseId)
-    .order("date");
+  const { data, error } = await supabase.from("lift_points").select("date, weight_kg, reps, is_pr").eq("exercise_id", exerciseId).order("date");
   if (error) throw new Error(`Could not load workout history: ${error.message}`);
   return data.map((r) => ({ date: r.date, weightKg: Number(r.weight_kg), reps: r.reps, isPr: r.is_pr }));
 }

@@ -161,6 +161,10 @@ export type Database = {
       dashboard_stats: { Args: never; Returns: Json };
       workout_for: { Args: { p_date: string }; Returns: string };
       log_exercise: { Args: { p_date: string; p_exercise_id: string; p_weight_kg: number; p_done: boolean }; Returns: undefined };
+      save_exercise_sets: {
+        Args: { p_date: string; p_exercise_id: string; p_sets: Json };
+        Returns: undefined;
+      };
       save_weight_draft: { Args: { p_date: string; p_exercise_id: string; p_weight_kg: number }; Returns: undefined };
       is_admin: { Args: never; Returns: boolean };
       admin_overview: {

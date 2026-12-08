@@ -1,19 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckIcon, MinusIcon, PlusIcon } from "@/components/icons";
+import { CheckIcon, ChevronRightIcon, MinusIcon, PlusIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { cn } from "@/components/ui/cn";
 import { Toast, useToast } from "@/components/ui/toast";
 import { todayIn } from "@/lib/dates";
 import { formatKg } from "@/lib/format";
-import type { TodayExercise } from "@/features/dashboard/data";
-import { finishWorkout, saveExerciseLog, saveWeightDraft } from "./actions";
+import type { SetRow, TodayExercise } from "@/features/dashboard/data";
+import { finishWorkout, saveExerciseSets } from "./actions";
 import { useKeyedDebounce } from "./use-debounced-callback";
 
-const STEP_KG = 2.5;
+const MAX_SETS = 20;
 
 /** "82,5" or "82.5" → 82.5; empty → null; invalid → NaN */
 function parseWeight(value: string): number | null {
@@ -25,6 +25,31 @@ function parseWeight(value: string): number | null {
 function validWeight(n: number | null): n is number {
   return n !== null && Number.isFinite(n) && n >= 0 && n <= 1000;
 }
+
+/** "10" → 10; empty → null; invalid → NaN */
+function parseReps(value: string): number | null {
+  const v = value.trim();
+  if (v === "") return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 100 ? n : NaN;
+}
+
+/** Sets ready to save, or the first problem to show. Empty weights count as 0 kg. */
+function toPayload(sets: SetRow[]): { ok: true; sets: { weightKg: number; reps: number | null; done: boolean }[] } | { ok: false; error: string } {
+  const out = [];
+  for (const [i, s] of sets.entries()) {
+    const w = parseWeight(s.weight);
+    const weightKg = w === null ? 0 : w;
+    if (!validWeight(weightKg)) return { ok: false, error: `Set ${i + 1}: enter a weight between 0 and 1000 kg` };
+    const reps = parseReps(s.reps);
+    if (Number.isNaN(reps)) return { ok: false, error: `Set ${i + 1}: reps must be a whole number from 1 to 100` };
+    out.push({ weightKg, reps, done: s.done });
+  }
+  return { ok: true, sets: out };
+}
+
+const allDone = (sets: SetRow[]) => sets.length > 0 && sets.every((s) => s.done);
+const isPr = (sets: SetRow[], bestKg: number | null) => bestKg !== null && sets.some((s) => s.done && (parseWeight(s.weight) ?? 0) > bestKg);
 
 type Props = {
   date: string;
@@ -38,13 +63,15 @@ type Props = {
 export function TodayWorkout({ date, timezone, title, initial, initiallyFinished, nextStreak }: Props) {
   const [rows, setRows] = useState(initial);
   const [finished, setFinished] = useState(initiallyFinished);
+  const [finishing, setFinishing] = useState(false);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const { toast, show, dismiss } = useToast();
+  const router = useRouter();
 
   // Next keeps recently visited pages alive, so coming back to Home reuses this
   // component with fresh server data in `initial` (e.g. an exercise just added
-  // on the Routine page). Take the new list — which exercises, their order,
-  // names, last/best weights — but keep what the user has typed or ticked here.
-  // Rows typed in or ticked on this screen keep their local values; every
-  // other row takes the server's.
+  // on the Routine page). Rows typed in or ticked on this screen keep their
+  // local values; every other row takes the server's.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [prevInitial, setPrevInitial] = useState(initial);
   if (initial !== prevInitial) {
@@ -53,14 +80,11 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
       const local = new Map(current.map((r) => [r.id, r]));
       return initial.map((fresh) => {
         const mine = local.get(fresh.id);
-        return mine && touched.has(fresh.id) ? { ...fresh, weight: mine.weight, done: mine.done, isNewPr: mine.isNewPr } : fresh;
+        return mine && touched.has(fresh.id) ? { ...fresh, sets: mine.sets, isNewPr: mine.isNewPr } : fresh;
       });
     });
     if (initiallyFinished) setFinished(true);
   }
-  const [finishing, setFinishing] = useState(false);
-  const { toast, show, dismiss } = useToast();
-  const router = useRouter();
 
   // An installed app can stay open past midnight. When it comes back into view
   // on a new day, reload the data; the dashboard remounts this component (keyed
@@ -77,59 +101,138 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
     };
   }, [date, timezone, router]);
 
-  const doneCount = rows.filter((r) => r.done).length;
-  const nextId = rows.find((r) => !r.done)?.id;
+  const doneCount = rows.filter((r) => allDone(r.sets)).length;
+  const nextId = rows.find((r) => !allDone(r.sets))?.id;
 
-  const update = (id: string, patch: Partial<TodayExercise>) => {
-    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-    setTouched((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
-  };
+  // One save per exercise at a time. Changes made while a save is running wait
+  // and go out next, with only the latest sets, so an older save can never land
+  // after a newer one.
+  const inFlight = useRef(new Set<string>());
+  const queued = useRef(new Map<string, { sets: SetRow[]; refresh: boolean }>());
 
-  const draft = useKeyedDebounce((exerciseId: string, weightKg: number) => {
-    void saveWeightDraft({ date, exerciseId, weightKg }).then((res) => {
-      if (!res.ok) show({ title: "Not saved", text: res.error, tone: "error" });
+  function save(exerciseId: string, sets: SetRow[], refresh: boolean) {
+    const payload = toPayload(sets);
+    if (!payload.ok) {
+      show({ title: "Not saved", text: payload.error, tone: "error" });
+      return;
+    }
+    if (inFlight.current.has(exerciseId)) {
+      const waiting = queued.current.get(exerciseId);
+      queued.current.set(exerciseId, { sets, refresh: refresh || !!waiting?.refresh });
+      return;
+    }
+    inFlight.current.add(exerciseId);
+    void saveExerciseSets({ date, exerciseId, sets: payload.sets, refresh }).then((res) => {
+      inFlight.current.delete(exerciseId);
+      if (!res.ok) {
+        // Drop anything queued and reload what's actually stored.
+        queued.current.delete(exerciseId);
+        setTouched((prev) => {
+          const next = new Set(prev);
+          next.delete(exerciseId);
+          return next;
+        });
+        show({ title: "Not saved", text: res.error, tone: "error" });
+        router.refresh();
+        return;
+      }
+      const next = queued.current.get(exerciseId);
+      if (next) {
+        queued.current.delete(exerciseId);
+        save(exerciseId, next.sets, next.refresh);
+      }
     });
+  }
+
+  // Latest rows for the debounced save, which runs after renders.
+  const rowsRef = useRef(rows);
+  useEffect(() => {
+    rowsRef.current = rows;
+  });
+
+  // Typing is saved ~0.7 s after the last keystroke (per exercise).
+  const draft = useKeyedDebounce((exerciseId: string) => {
+    const row = rowsRef.current.find((r) => r.id === exerciseId);
+    if (row) save(row.id, row.sets, false);
   }, 700);
 
-  function changeWeight(row: TodayExercise, value: string) {
-    const n = parseWeight(value);
-    update(row.id, {
-      weight: value,
-      isNewPr: row.done && validWeight(n) && row.bestKg !== null && n > row.bestKg,
-    });
-    if (validWeight(n)) draft.schedule(row.id, n);
-  }
+  const celebrated = useRef(new Set(initial.filter((r) => r.isNewPr).map((r) => r.id)));
 
-  function step(row: TodayExercise, delta: number) {
-    const current = parseWeight(row.weight);
-    const base = validWeight(current) ? current : 0;
-    changeWeight(row, formatKg(Math.max(0, base + delta)));
-  }
-
-  async function toggle(row: TodayExercise) {
-    if (todayIn(timezone) !== date) {
-      show({ title: "It's a new day", text: "Loading today's workout…" });
-      router.refresh();
+  /** Apply new sets to a row locally, then save (now for ticks/adds/removes, debounced for typing). */
+  function changeSets(row: TodayExercise, sets: SetRow[], mode: "now" | "typing") {
+    const isNewPr = isPr(sets, row.bestKg);
+    const next = { ...row, sets, isNewPr };
+    setRows((prev) => prev.map((r) => (r.id === row.id ? next : r)));
+    setTouched((prev) => (prev.has(row.id) ? prev : new Set(prev).add(row.id)));
+    const tickChanged = sets.some((s, i) => s.done !== row.sets[i]?.done) || sets.length !== row.sets.length;
+    // Celebrate once per exercise, on a tick, not while a weight is being typed.
+    if (mode === "now" && tickChanged && isNewPr && !celebrated.current.has(row.id)) {
+      celebrated.current.add(row.id);
+      const top = Math.max(...sets.filter((s) => s.done).map((s) => parseWeight(s.weight) ?? 0));
+      show({ title: "New personal best", text: `${row.name} · ${formatKg(top)} kg` });
+    }
+    if (mode === "typing") {
+      draft.schedule(row.id);
       return;
     }
-    const parsed = parseWeight(row.weight);
-    const weightKg = parsed === null ? 0 : parsed;
-    if (!validWeight(weightKg)) {
-      show({ title: "Check the weight", text: "Enter a number between 0 and 1000 kg", tone: "error" });
-      return;
-    }
-    const done = !row.done;
-    const isNewPr = done && row.bestKg !== null && weightKg > row.bestKg;
     draft.cancel(row.id);
-    update(row.id, { done, isNewPr, weight: parsed === null ? "0" : row.weight });
-    if (isNewPr) show({ title: "New personal best", text: `${row.name} · ${formatKg(weightKg)} kg` });
-
-    const res = await saveExerciseLog({ date, exerciseId: row.id, weightKg, done });
-    if (!res.ok) {
-      update(row.id, { done: row.done, isNewPr: row.isNewPr });
-      show({ title: "Not saved", text: res.error, tone: "error" });
-    }
+    save(row.id, sets, tickChanged);
   }
+
+  function checkNewDay() {
+    if (todayIn(timezone) === date) return false;
+    show({ title: "It's a new day", text: "Loading today's workout…" });
+    router.refresh();
+    return true;
+  }
+
+  /** The big circle: tick every set (at the pre-filled values), or untick all if all are done. */
+  function quickTick(row: TodayExercise) {
+    if (checkNewDay()) return;
+    const done = !allDone(row.sets);
+    changeSets(
+      row,
+      row.sets.map((s) => ({ ...s, done, weight: s.weight.trim() === "" ? "0" : s.weight })),
+      "now",
+    );
+  }
+
+  function tickSet(row: TodayExercise, i: number) {
+    if (checkNewDay()) return;
+    changeSets(
+      row,
+      row.sets.map((s, j) => (j === i ? { ...s, done: !s.done, weight: s.weight.trim() === "" ? "0" : s.weight } : s)),
+      "now",
+    );
+  }
+
+  function editSet(row: TodayExercise, i: number, patch: Partial<SetRow>) {
+    if (checkNewDay()) return;
+    changeSets(
+      row,
+      row.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)),
+      "typing",
+    );
+  }
+
+  function addSet(row: TodayExercise) {
+    if (row.sets.length >= MAX_SETS || checkNewDay()) return;
+    const last = row.sets.at(-1);
+    changeSets(row, [...row.sets, { weight: last?.weight ?? "", reps: last?.reps ?? "", done: false }], "now");
+  }
+
+  function removeSet(row: TodayExercise) {
+    if (row.sets.length <= 1 || checkNewDay()) return;
+    changeSets(row, row.sets.slice(0, -1), "now");
+  }
+
+  const toggleOpen = (id: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   async function finish() {
     setFinishing(true);
@@ -143,6 +246,7 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
     }
   }
 
+  const anySetDone = rows.some((r) => r.sets.some((s) => s.done));
   const pct = rows.length ? Math.round((doneCount / rows.length) * 100) : 0;
 
   return (
@@ -162,96 +266,133 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
         </p>
       </div>
       <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-text/9" aria-hidden="true">
-        <div
-          className="h-full bg-accent shadow-[0_0_12px_var(--color-accent)] transition-[width] duration-500 ease-out-expo"
-          style={{ width: `${pct}%` }}
-        />
+        <div className="h-full bg-accent shadow-[0_0_12px_var(--color-accent)] transition-[width] duration-500 ease-out-expo" style={{ width: `${pct}%` }} />
       </div>
 
       <ul className="mt-5 border-t border-line">
-        {rows.map((row) => (
-          <li
-            key={row.id}
-            className={cn(
-              "grid grid-cols-[44px_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5 border-b border-line py-3 sm:grid-cols-[44px_minmax(0,1fr)_auto]",
-              row.id === nextId && "bg-linear-to-r from-accent/8 to-transparent to-70%",
-            )}
-          >
-            <button
-              type="button"
-              onClick={() => void toggle(row)}
-              aria-pressed={row.done}
-              aria-label={`${row.done ? "Mark not done" : "Mark done"}: ${row.name}`}
-              className={cn(
-                "grid size-11 place-items-center rounded-full border-[1.5px] transition-all duration-200 active:scale-95",
-                row.done
-                  ? "border-accent bg-accent text-on-accent"
-                  : "border-line-strong text-transparent hover:border-accent hover:text-accent/55",
-              )}
-            >
-              <CheckIcon size={20} />
-            </button>
+        {rows.map((row) => {
+          const complete = allDone(row.sets);
+          const setsDone = row.sets.filter((s) => s.done).length;
+          const isOpen = open.has(row.id);
+          return (
+            <li key={row.id} className={cn("border-b border-line py-3", row.id === nextId && "bg-linear-to-r from-accent/8 to-transparent to-70%")}>
+              <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-x-3.5">
+                <button
+                  type="button"
+                  onClick={() => quickTick(row)}
+                  aria-pressed={complete}
+                  aria-label={`${complete ? "Mark not done" : "Mark all sets done"}: ${row.name}`}
+                  className={cn(
+                    "grid size-11 place-items-center rounded-full border-[1.5px] transition-all duration-200 active:scale-95",
+                    complete
+                      ? "border-accent bg-accent text-on-accent"
+                      : setsDone > 0
+                        ? "border-accent text-accent"
+                        : "border-line-strong text-transparent hover:border-accent hover:text-accent/55",
+                  )}
+                >
+                  <CheckIcon size={20} />
+                </button>
 
-            <div className="min-w-0">
-              <div
-                className={cn(
-                  "flex flex-wrap items-center gap-2 text-base font-semibold",
-                  row.done && "text-muted line-through decoration-muted/50",
-                )}
-              >
-                {row.name}
-                {row.isNewPr && <Chip tone="accent">New PR</Chip>}
+                <button type="button" onClick={() => toggleOpen(row.id)} aria-expanded={isOpen} aria-controls={`sets-${row.id}`} className="min-w-0 text-left">
+                  <span className={cn("flex flex-wrap items-center gap-2 text-base font-semibold", complete && "text-muted line-through decoration-muted/50")}>
+                    {row.name}
+                    {row.isNewPr && <Chip tone="accent">New PR</Chip>}
+                  </span>
+                  <span className="mt-0.5 block text-[13px] text-muted">
+                    {row.target}
+                    {row.lastKg !== null && <> · Last {formatKg(row.lastKg)} kg</>}
+                    {row.bestKg !== null && <> · Best {formatKg(row.bestKg)} kg</>}
+                  </span>
+                  {!isOpen && <span className="mt-0.5 block truncate font-mono text-[12px] text-muted/80">{summary(row.sets)}</span>}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => toggleOpen(row.id)}
+                  aria-label={`${isOpen ? "Hide" : "Show"} sets for ${row.name}`}
+                  className="flex h-11 items-center gap-1.5 pl-2 text-[13px] text-muted hover:text-text"
+                >
+                  <span className="tabular-nums">
+                    <span className={cn("font-semibold", setsDone > 0 && "text-text")}>{setsDone}</span>/{row.sets.length}
+                  </span>
+                  <ChevronRightIcon size={16} className={cn("transition-transform", isOpen && "rotate-90")} />
+                </button>
               </div>
-              <p className="mt-0.5 text-[13px] text-muted">
-                {row.target}
-                {row.lastKg !== null && <> · Last {formatKg(row.lastKg)} kg</>}
-                {row.bestKg !== null && <> · Best {formatKg(row.bestKg)} kg</>}
-              </p>
-            </div>
 
-            <div
-              className={cn(
-                "col-start-2 flex h-12 w-fit items-center rounded-[3px] border border-line-strong bg-bg/60 transition-[border-color,opacity] focus-within:border-accent sm:col-start-3",
-                row.done && "opacity-60",
+              {isOpen && (
+                <div id={`sets-${row.id}`} className="mt-3 ml-[58px] flex flex-col gap-2">
+                  {row.sets.map((s, i) => (
+                    <div key={i} className={cn("flex items-center gap-2", s.done && "opacity-70")}>
+                      <span className="w-11 shrink-0 font-mono text-[12px] text-muted">Set {i + 1}</span>
+                      <label className="flex h-11 min-w-0 flex-1 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent">
+                        <span className="sr-only">
+                          {row.name} set {i + 1} weight in kilograms
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          enterKeyHint="next"
+                          autoComplete="off"
+                          value={s.weight}
+                          placeholder="0"
+                          onChange={(e) => editSet(row, i, { weight: e.target.value })}
+                          onFocus={(e) => e.target.select()}
+                          className="h-full w-full min-w-0 bg-transparent px-2.5 text-right font-display text-lg tabular-nums [font-variation-settings:'wdth'_110] focus:outline-none"
+                        />
+                        <span className="pr-2.5 font-mono text-xs text-muted">kg</span>
+                      </label>
+                      <span className="text-muted" aria-hidden="true">
+                        ×
+                      </span>
+                      <label className="flex h-11 w-[68px] shrink-0 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent">
+                        <span className="sr-only">
+                          {row.name} set {i + 1} reps
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          enterKeyHint="done"
+                          autoComplete="off"
+                          value={s.reps}
+                          placeholder={row.repMin === row.repMax ? String(row.repMax) : `${row.repMin}–${row.repMax}`}
+                          onChange={(e) => editSet(row, i, { reps: e.target.value.replace(/[^0-9]/g, "") })}
+                          onFocus={(e) => e.target.select()}
+                          className="h-full w-full min-w-0 bg-transparent px-2 text-center font-display text-lg tabular-nums placeholder:text-[13px] placeholder:text-muted/70 focus:outline-none"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => tickSet(row, i)}
+                        aria-pressed={s.done}
+                        aria-label={`${s.done ? "Mark not done" : "Mark done"}: ${row.name} set ${i + 1}`}
+                        className={cn(
+                          "grid size-11 shrink-0 place-items-center rounded-[3px] border-[1.5px] transition-colors active:scale-95",
+                          s.done ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:border-accent hover:text-accent",
+                        )}
+                      >
+                        <CheckIcon size={18} />
+                      </button>
+                    </div>
+                  ))}
+                  <div className="flex gap-2 pt-1">
+                    <Button variant="ghost" onClick={() => addSet(row)} disabled={row.sets.length >= MAX_SETS} className="min-h-10 px-3 text-[13px]">
+                      <PlusIcon size={14} /> Add set
+                    </Button>
+                    <Button variant="ghost" onClick={() => removeSet(row)} disabled={row.sets.length <= 1} className="min-h-10 px-3 text-[13px]">
+                      <MinusIcon size={14} /> Remove last
+                    </Button>
+                  </div>
+                </div>
               )}
-            >
-              <button
-                type="button"
-                onClick={() => step(row, -STEP_KG)}
-                aria-label={`Decrease ${row.name} weight by ${STEP_KG} kg`}
-                className="grid h-full w-11 place-items-center text-muted hover:text-accent"
-              >
-                <MinusIcon size={16} />
-              </button>
-              <input
-                type="text"
-                inputMode="decimal"
-                enterKeyHint="done"
-                autoComplete="off"
-                value={row.weight}
-                placeholder="0"
-                onChange={(e) => changeWeight(row, e.target.value)}
-                onFocus={(e) => e.target.select()}
-                aria-label={`${row.name} weight in kilograms`}
-                className="h-full w-16 bg-transparent text-right font-display text-xl tabular-nums [font-variation-settings:'wdth'_110] focus:outline-none"
-              />
-              <span className="pr-0.5 pl-1.5 font-mono text-xs text-muted">kg</span>
-              <button
-                type="button"
-                onClick={() => step(row, STEP_KG)}
-                aria-label={`Increase ${row.name} weight by ${STEP_KG} kg`}
-                className="grid h-full w-11 place-items-center text-muted hover:text-accent"
-              >
-                <PlusIcon size={16} />
-              </button>
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
 
       <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[13px] text-muted">Tap the circle when you finish an exercise. Weights save automatically.</p>
-        <Button onClick={() => void finish()} disabled={finished || finishing || doneCount === 0} className="w-full sm:w-auto">
+        <p className="text-[13px] text-muted">Tap an exercise to log each set, or the circle to tick them all. Everything saves automatically.</p>
+        <Button onClick={() => void finish()} disabled={finished || finishing || !anySetDone} className="w-full sm:w-auto">
           {finished ? "Workout saved ✓" : finishing ? "Saving…" : "Finish workout"}
         </Button>
       </div>
@@ -259,4 +400,14 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
       <Toast toast={toast} onDismiss={dismiss} />
     </>
   );
+}
+
+/** "60×10 · 60×9 · 62.5×8" for the folded row. */
+function summary(sets: SetRow[]): string {
+  return sets
+    .map((s) => {
+      const w = s.weight.trim() === "" ? "–" : s.weight.trim();
+      return s.reps.trim() ? `${w}×${s.reps.trim()}` : `${w} kg`;
+    })
+    .join(" · ");
 }
