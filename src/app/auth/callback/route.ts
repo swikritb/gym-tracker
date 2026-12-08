@@ -31,14 +31,14 @@ export async function GET(request: NextRequest) {
   if (error || !data.user) return fail(error?.code === "user_banned" ? "disabled" : "google");
 
   // New Google users: store the device timezone (captured before leaving for
-  // Google) so "today" matches their clock, then send them to build a routine.
+  // Google) so "today" matches their clock, then send them to the setup wizard.
   const isNew = Date.now() - new Date(data.user.created_at).getTime() < NEW_USER_MS;
   if (isNew) {
     const tz = safeTimezone(request.cookies.get(OAUTH_TZ_COOKIE)?.value);
     if (tz !== "UTC") await supabase.from("profiles").update({ timezone: tz }).eq("id", data.user.id);
   }
 
-  url.pathname = isNew ? "/routine" : "/";
+  url.pathname = isNew ? "/welcome" : "/";
   const res = NextResponse.redirect(url);
   res.cookies.delete({ name: OAUTH_TZ_COOKIE, path: "/auth" });
   return res;
