@@ -3,49 +3,30 @@
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { requireUser } from "@/lib/supabase/server";
-import { finishWorkoutSchema, saveLogSchema, weightDraftSchema, type SaveLogInput, type WeightDraftInput } from "@/schemas/workout";
+import { finishWorkoutSchema, saveSetsSchema, type SaveSetsInput } from "@/schemas/workout";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 /**
- * Saves the weight for one exercise on one day, and whether it was done.
- * Called when a row is ticked/unticked. One database call (log_exercise),
- * which also creates the day's workout and refuses future dates.
+ * Saves every set of one exercise on one day (weights, reps, ticks) in one
+ * database call. Called right away when a set is ticked, added or removed,
+ * and debounced while typing.
  */
-export async function saveExerciseLog(input: SaveLogInput): Promise<ActionResult> {
-  const parsed = saveLogSchema.safeParse(input);
+export async function saveExerciseSets(input: SaveSetsInput): Promise<ActionResult> {
+  const parsed = saveSetsSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  const { date, exerciseId, weightKg, done } = parsed.data;
-
+  const { date, exerciseId, sets, rev, refresh } = parsed.data;
   try {
     const { supabase } = await requireUser();
-    const { error } = await supabase.rpc("log_exercise", { p_date: date, p_exercise_id: exerciseId, p_weight_kg: weightKg, p_done: done });
+    const { error } = await supabase.rpc("save_exercise_sets", { p_date: date, p_exercise_id: exerciseId, p_sets: sets, p_rev: rev });
     if (error) throw new Error(error.message);
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login
     return { ok: false, error: e instanceof Error ? e.message : "Couldn't save. Try again." };
   }
-
-  // Ticking changes the streak, PRs and charts — but not the routine or body pages.
-  revalidateStats();
+  // Ticks change the streak, PRs and charts; typing a weight doesn't.
+  if (refresh) revalidateStats();
   return { ok: true };
-}
-
-/** Saves only the weight (never `done`), without refreshing other pages. Used while typing. */
-export async function saveWeightDraft(input: WeightDraftInput): Promise<ActionResult> {
-  const parsed = weightDraftSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  const { date, exerciseId, weightKg } = parsed.data;
-  try {
-    const { supabase } = await requireUser();
-    // Writes only the weight, so a tick saved at the same moment is never overwritten.
-    const { error } = await supabase.rpc("save_weight_draft", { p_date: date, p_exercise_id: exerciseId, p_weight_kg: weightKg });
-    if (error) throw new Error(error.message);
-    return { ok: true };
-  } catch (e) {
-    unstable_rethrow(e); // an expired session redirects to /login
-    return { ok: false, error: e instanceof Error ? e.message : "Couldn't save. Try again." };
-  }
 }
 
 /** Pages that show workout stats. */

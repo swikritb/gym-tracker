@@ -4,22 +4,42 @@ import { formatTarget } from "@/lib/format";
 import { computeStreak, statusRange, type StreakInput } from "@/lib/streak";
 import { bodyWeightStats } from "@/lib/body-weight";
 import { getBodyWeights } from "@/services/body-weight";
-import { getDashboardStats } from "@/services/logs";
+import { getDashboardStats, type DashboardStats } from "@/services/logs";
 import { getProfile } from "@/services/profile";
 import { dayLabel, getExercises, getRoutine, restWeekdays } from "@/services/routine";
 import type { DateString, DayStatus } from "@/types/domain";
+
+/** One set as edited on screen: inputs are strings so half-typed values ("62,") survive. */
+export type SetRow = { weight: string; reps: string; done: boolean };
 
 export type TodayExercise = {
   id: string;
   name: string;
   target: string;
+  repMin: number;
+  repMax: number;
   lastKg: number | null;
   bestKg: number | null;
-  /** Weight shown in the input: today's entry, else last time's. */
-  weight: string;
-  done: boolean;
+  /** Today's sets if logged, else pre-filled from last session (or the target). */
+  sets: SetRow[];
   isNewPr: boolean;
 };
+
+const str = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
+
+/** Today's sets: as logged, else copied from last session, else empty rows for the target. */
+function initialSets(
+  targetSets: number,
+  today: DashboardStats["todayLogs"][number] | undefined,
+  last: DashboardStats["lastSessions"] extends Map<string, infer V> ? V | undefined : never,
+): SetRow[] {
+  if (today?.setList?.length) return today.setList.map((s) => ({ weight: str(s.weightKg), reps: str(s.reps), done: s.done }));
+  // Logged today before per-set logging existed: one weight for every set.
+  if (today) return Array.from({ length: Math.max(1, today.sets ?? targetSets) }, () => ({ weight: str(today.weightKg), reps: str(today.reps), done: today.done }));
+  if (last?.setList?.length) return last.setList.map((s) => ({ weight: str(s.weightKg), reps: str(s.reps), done: false }));
+  if (last) return Array.from({ length: targetSets }, () => ({ weight: str(last.weightKg), reps: str(last.reps), done: false }));
+  return Array.from({ length: targetSets }, () => ({ weight: "", reps: "", done: false }));
+}
 
 export type LiftSeries = {
   id: string;
@@ -52,16 +72,17 @@ export async function getDashboardData() {
     const log = todayLogs.get(e.id);
     const lastKg = stats.lastBefore.get(e.id) ?? null;
     const bestKg = stats.bestBefore.get(e.id) ?? null;
-    const weight = log?.weightKg ?? lastKg;
+    const sets = initialSets(e.targetSets, log, stats.lastSessions.get(e.id));
     return {
       id: e.id,
       name: e.name,
       target: formatTarget(e.targetSets, e.repMin, e.repMax),
+      repMin: e.repMin,
+      repMax: e.repMax,
       lastKg,
       bestKg,
-      weight: weight === null ? "" : String(weight),
-      done: log?.done ?? false,
-      isNewPr: Boolean(log?.done && bestKg !== null && log.weightKg > bestKg),
+      sets,
+      isNewPr: bestKg !== null && sets.some((s) => s.done && Number(s.weight) > bestKg),
     };
   });
 
