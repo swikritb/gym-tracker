@@ -8,9 +8,7 @@
 -- =====================================================================
 
 alter table public.exercise_logs
-  add constraint exercise_logs_id_user unique (id, user_id),
-  -- Client save counter: a slower, older save can never overwrite a newer one.
-  add column sets_rev bigint not null default 0;
+  add constraint exercise_logs_id_user unique (id, user_id);
 
 create table public.exercise_sets (
   id         uuid primary key default gen_random_uuid(),
@@ -35,8 +33,9 @@ grant select, insert, update, delete on public.exercise_sets to authenticated;
 
 -- Replace all sets of one exercise on one day, in one round trip.
 -- p_sets: [{ "weightKg": 60, "reps": 10, "done": true }, …] in set order.
--- p_rev:  increasing number from the client; older saves are ignored.
-create function public.save_exercise_sets(p_date date, p_exercise_id uuid, p_sets jsonb, p_rev bigint)
+-- The app sends one save per exercise at a time, always with the latest
+-- state, so saves can't arrive out of order.
+create function public.save_exercise_sets(p_date date, p_exercise_id uuid, p_sets jsonb)
 returns void
 language plpgsql
 security invoker
@@ -44,7 +43,6 @@ set search_path = ''
 as $$
 declare
   v_log    uuid;
-  v_rev    bigint;
   v_count  int := jsonb_array_length(p_sets);
   v_top    record;
 begin
@@ -59,15 +57,11 @@ begin
   values (public.workout_for(p_date), p_exercise_id, 0, false)
   on conflict (workout_id, exercise_id) do nothing;
 
-  select l.id, l.sets_rev into v_log, v_rev
+  select l.id into v_log
   from public.exercise_logs l
   join public.workouts w on w.id = l.workout_id
   where w.workout_date = p_date and l.exercise_id = p_exercise_id
-  for update of l;
-
-  if p_rev <= v_rev then
-    return;  -- a newer save already landed
-  end if;
+  for update of l;  -- two saves for the same exercise run one after the other
 
   delete from public.exercise_sets s where s.log_id = v_log and s.set_no > v_count;
   insert into public.exercise_sets (log_id, set_no, weight_kg, reps, done)
@@ -86,16 +80,16 @@ begin
   update public.exercise_logs l
   set weight_kg = v_top.weight_kg,
       reps = v_top.reps,
-      sets = (select count(*) from public.exercise_sets s where s.log_id = v_log and s.done)::smallint,
+      -- Sets completed; null when none (the column only allows 1–20).
+      sets = nullif((select count(*) from public.exercise_sets s where s.log_id = v_log and s.done), 0)::smallint,
       done = exists (select 1 from public.exercise_sets s where s.log_id = v_log and s.done),
-      sets_rev = p_rev,
       updated_at = now()
   where l.id = v_log;
 end;
 $$;
 
-revoke execute on function public.save_exercise_sets(date, uuid, jsonb, bigint) from public, anon;
-grant execute on function public.save_exercise_sets(date, uuid, jsonb, bigint) to authenticated;
+revoke execute on function public.save_exercise_sets(date, uuid, jsonb) from public, anon;
+grant execute on function public.save_exercise_sets(date, uuid, jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- dashboard_stats: also return today's sets and last session's sets, so the
@@ -171,7 +165,7 @@ begin
       'lastSessions', coalesce((
         select jsonb_object_agg(lb.exercise_id, jsonb_build_object(
           'weightKg', lb.weight_kg, 'reps', lb.reps, 'sets', lb.sets,
-          'setList', (select jsonb_agg(jsonb_build_object('weightKg', s.weight_kg, 'reps', s.reps) order by s.set_no)
+          'setList', (select jsonb_agg(jsonb_build_object('weightKg', s.weight_kg, 'reps', s.reps, 'done', s.done) order by s.set_no)
                       from public.exercise_sets s where s.log_id = lb.id)))
         from last_log lb
       ), '{}'::jsonb),

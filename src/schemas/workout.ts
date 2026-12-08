@@ -18,8 +18,6 @@ export const saveSetsSchema = z.object({
     )
     .min(1, "Keep at least one set")
     .max(20, "Max 20 sets"),
-  /** Increasing per save; the database ignores anything older than what it has. */
-  rev: z.number().int().positive(),
   /** Refresh streak/PR pages (a set was ticked or unticked). */
   refresh: z.boolean(),
 });

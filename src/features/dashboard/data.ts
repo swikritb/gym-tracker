@@ -35,8 +35,11 @@ function initialSets(
 ): SetRow[] {
   if (today?.setList?.length) return today.setList.map((s) => ({ weight: str(s.weightKg), reps: str(s.reps), done: s.done }));
   // Logged today before per-set logging existed: one weight for every set.
-  if (today) return Array.from({ length: Math.max(1, today.sets ?? targetSets) }, () => ({ weight: str(today.weightKg), reps: str(today.reps), done: today.done }));
-  if (last?.setList?.length) return last.setList.map((s) => ({ weight: str(s.weightKg), reps: str(s.reps), done: false }));
+  if (today)
+    return Array.from({ length: Math.max(1, today.sets ?? targetSets) }, () => ({ weight: str(today.weightKg), reps: str(today.reps), done: today.done }));
+  // A 0 kg set that wasn't done was just left blank last time, so keep it blank
+  // (a done 0 kg set is real, e.g. a bodyweight pull-up).
+  if (last?.setList?.length) return last.setList.map((s) => ({ weight: s.weightKg === 0 && !s.done ? "" : str(s.weightKg), reps: str(s.reps), done: false }));
   if (last) return Array.from({ length: targetSets }, () => ({ weight: str(last.weightKg), reps: str(last.reps), done: false }));
   return Array.from({ length: targetSets }, () => ({ weight: "", reps: "", done: false }));
 }
@@ -104,7 +107,8 @@ export async function getDashboardData() {
   const monday = startOfWeek(today);
   const week = routine.map((day) => {
     const date = addDays(monday, day.weekday);
-    const status: DayStatus = date > today ? "future" : trained.has(date) ? "trained" : date === today ? "today" : day.exercises.length === 0 ? "rest" : "missed";
+    const status: DayStatus =
+      date > today ? "future" : trained.has(date) ? "trained" : date === today ? "today" : day.exercises.length === 0 ? "rest" : "missed";
     return {
       weekday: day.weekday,
       date,

@@ -101,22 +101,47 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
     };
   }, [date, timezone, router]);
 
-  // Save revisions: always increasing, so the database drops a slower, older save.
-  const lastRev = useRef(0);
-  const nextRev = () => (lastRev.current = Math.max(Date.now(), lastRev.current + 1));
-
   const doneCount = rows.filter((r) => allDone(r.sets)).length;
   const nextId = rows.find((r) => !allDone(r.sets))?.id;
 
-  async function save(row: TodayExercise, sets: SetRow[], refresh: boolean) {
+  // One save per exercise at a time. Changes made while a save is running wait
+  // and go out next, with only the latest sets, so an older save can never land
+  // after a newer one.
+  const inFlight = useRef(new Set<string>());
+  const queued = useRef(new Map<string, { sets: SetRow[]; refresh: boolean }>());
+
+  function save(exerciseId: string, sets: SetRow[], refresh: boolean) {
     const payload = toPayload(sets);
     if (!payload.ok) {
       show({ title: "Not saved", text: payload.error, tone: "error" });
-      return false;
+      return;
     }
-    const res = await saveExerciseSets({ date, exerciseId: row.id, sets: payload.sets, rev: nextRev(), refresh });
-    if (!res.ok) show({ title: "Not saved", text: res.error, tone: "error" });
-    return res.ok;
+    if (inFlight.current.has(exerciseId)) {
+      const waiting = queued.current.get(exerciseId);
+      queued.current.set(exerciseId, { sets, refresh: refresh || !!waiting?.refresh });
+      return;
+    }
+    inFlight.current.add(exerciseId);
+    void saveExerciseSets({ date, exerciseId, sets: payload.sets, refresh }).then((res) => {
+      inFlight.current.delete(exerciseId);
+      if (!res.ok) {
+        // Drop anything queued and reload what's actually stored.
+        queued.current.delete(exerciseId);
+        setTouched((prev) => {
+          const next = new Set(prev);
+          next.delete(exerciseId);
+          return next;
+        });
+        show({ title: "Not saved", text: res.error, tone: "error" });
+        router.refresh();
+        return;
+      }
+      const next = queued.current.get(exerciseId);
+      if (next) {
+        queued.current.delete(exerciseId);
+        save(exerciseId, next.sets, next.refresh);
+      }
+    });
   }
 
   // Latest rows for the debounced save, which runs after renders.
@@ -128,8 +153,10 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
   // Typing is saved ~0.7 s after the last keystroke (per exercise).
   const draft = useKeyedDebounce((exerciseId: string) => {
     const row = rowsRef.current.find((r) => r.id === exerciseId);
-    if (row) void save(row, row.sets, false);
+    if (row) save(row.id, row.sets, false);
   }, 700);
+
+  const celebrated = useRef(new Set(initial.filter((r) => r.isNewPr).map((r) => r.id)));
 
   /** Apply new sets to a row locally, then save (now for ticks/adds/removes, debounced for typing). */
   function changeSets(row: TodayExercise, sets: SetRow[], mode: "now" | "typing") {
@@ -137,7 +164,10 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
     const next = { ...row, sets, isNewPr };
     setRows((prev) => prev.map((r) => (r.id === row.id ? next : r)));
     setTouched((prev) => (prev.has(row.id) ? prev : new Set(prev).add(row.id)));
-    if (isNewPr && !row.isNewPr) {
+    const tickChanged = sets.some((s, i) => s.done !== row.sets[i]?.done) || sets.length !== row.sets.length;
+    // Celebrate once per exercise, on a tick, not while a weight is being typed.
+    if (mode === "now" && tickChanged && isNewPr && !celebrated.current.has(row.id)) {
+      celebrated.current.add(row.id);
       const top = Math.max(...sets.filter((s) => s.done).map((s) => parseWeight(s.weight) ?? 0));
       show({ title: "New personal best", text: `${row.name} · ${formatKg(top)} kg` });
     }
@@ -146,11 +176,7 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
       return;
     }
     draft.cancel(row.id);
-    const tickChanged = sets.some((s, i) => s.done !== row.sets[i]?.done) || sets.length !== row.sets.length;
-    void save(next, sets, tickChanged).then((ok) => {
-      // Put the ticks back if the save failed, so the screen matches what's stored.
-      if (!ok) setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, sets: row.sets, isNewPr: row.isNewPr } : r)));
-    });
+    save(row.id, sets, tickChanged);
   }
 
   function checkNewDay() {
@@ -164,26 +190,39 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
   function quickTick(row: TodayExercise) {
     if (checkNewDay()) return;
     const done = !allDone(row.sets);
-    changeSets(row, row.sets.map((s) => ({ ...s, done, weight: s.weight.trim() === "" ? "0" : s.weight })), "now");
+    changeSets(
+      row,
+      row.sets.map((s) => ({ ...s, done, weight: s.weight.trim() === "" ? "0" : s.weight })),
+      "now",
+    );
   }
 
   function tickSet(row: TodayExercise, i: number) {
     if (checkNewDay()) return;
-    changeSets(row, row.sets.map((s, j) => (j === i ? { ...s, done: !s.done, weight: s.weight.trim() === "" ? "0" : s.weight } : s)), "now");
+    changeSets(
+      row,
+      row.sets.map((s, j) => (j === i ? { ...s, done: !s.done, weight: s.weight.trim() === "" ? "0" : s.weight } : s)),
+      "now",
+    );
   }
 
   function editSet(row: TodayExercise, i: number, patch: Partial<SetRow>) {
-    changeSets(row, row.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)), "typing");
+    if (checkNewDay()) return;
+    changeSets(
+      row,
+      row.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)),
+      "typing",
+    );
   }
 
   function addSet(row: TodayExercise) {
-    if (row.sets.length >= MAX_SETS) return;
+    if (row.sets.length >= MAX_SETS || checkNewDay()) return;
     const last = row.sets.at(-1);
     changeSets(row, [...row.sets, { weight: last?.weight ?? "", reps: last?.reps ?? "", done: false }], "now");
   }
 
   function removeSet(row: TodayExercise) {
-    if (row.sets.length <= 1) return;
+    if (row.sets.length <= 1 || checkNewDay()) return;
     changeSets(row, row.sets.slice(0, -1), "now");
   }
 
@@ -227,10 +266,7 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
         </p>
       </div>
       <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-text/9" aria-hidden="true">
-        <div
-          className="h-full bg-accent shadow-[0_0_12px_var(--color-accent)] transition-[width] duration-500 ease-out-expo"
-          style={{ width: `${pct}%` }}
-        />
+        <div className="h-full bg-accent shadow-[0_0_12px_var(--color-accent)] transition-[width] duration-500 ease-out-expo" style={{ width: `${pct}%` }} />
       </div>
 
       <ul className="mt-5 border-t border-line">

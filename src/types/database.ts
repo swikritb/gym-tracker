@@ -162,7 +162,7 @@ export type Database = {
       workout_for: { Args: { p_date: string }; Returns: string };
       log_exercise: { Args: { p_date: string; p_exercise_id: string; p_weight_kg: number; p_done: boolean }; Returns: undefined };
       save_exercise_sets: {
-        Args: { p_date: string; p_exercise_id: string; p_sets: Json; p_rev: number };
+        Args: { p_date: string; p_exercise_id: string; p_sets: Json };
         Returns: undefined;
       };
       save_weight_draft: { Args: { p_date: string; p_exercise_id: string; p_weight_kg: number }; Returns: undefined };

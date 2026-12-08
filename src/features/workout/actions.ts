@@ -15,10 +15,10 @@ export type ActionResult = { ok: true } | { ok: false; error: string };
 export async function saveExerciseSets(input: SaveSetsInput): Promise<ActionResult> {
   const parsed = saveSetsSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  const { date, exerciseId, sets, rev, refresh } = parsed.data;
+  const { date, exerciseId, sets, refresh } = parsed.data;
   try {
     const { supabase } = await requireUser();
-    const { error } = await supabase.rpc("save_exercise_sets", { p_date: date, p_exercise_id: exerciseId, p_sets: sets, p_rev: rev });
+    const { error } = await supabase.rpc("save_exercise_sets", { p_date: date, p_exercise_id: exerciseId, p_sets: sets });
     if (error) throw new Error(error.message);
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login
