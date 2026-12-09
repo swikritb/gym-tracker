@@ -25,9 +25,7 @@ export async function Dashboard() {
     <>
       <header className="mb-6 animate-rise md:mb-8">
         <p className="label mb-3">{formatLong(data.today)}</p>
-        <h1 className="font-display text-[clamp(38px,9vw,58px)]">
-          {data.isRestDay ? "Rest day." : <>{data.todayTitle} day.</>}
-        </h1>
+        <h1 className="font-display text-[clamp(38px,9vw,58px)]">{data.isRestDay ? "Rest day." : <>{data.todayTitle} day.</>}</h1>
         <p className="mt-2.5 text-[15px] text-muted">
           {greeting(data.profile.timezone)}
           {name ? `, ${name}` : ""}.
@@ -72,18 +70,18 @@ function SetupRoutine() {
       </span>
       <div>
         <h2 id="today-h" className="text-xl font-semibold">
-          Set up your weekly routine
+          Set up today’s workout
         </h2>
         <p className="mt-1 max-w-md text-sm text-muted">
-          Pick your training days and a starting plan — it takes a minute. Rest days never break your streak.
+          Pick the exercises you’re doing today and start logging. Plan the rest of the week any time in Routine.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-4">
         <Link href="/welcome" className={buttonClass("accent")}>
-          Set up my week
+          Pick today’s exercises
         </Link>
         <Link href="/routine" className="text-[13px] text-muted underline-offset-4 hover:text-accent hover:underline">
-          or build it from scratch
+          or plan the whole week
         </Link>
       </div>
     </div>
@@ -106,8 +104,11 @@ function RestDay({ next }: { next: { short: string; label: string; count: number
       </div>
       {next && (
         <p className="border-t border-line pt-4 text-sm text-muted">
-          Next up: <span className="font-semibold text-text">{next.short} · {next.label}</span> — {next.count}{" "}
-          {next.count === 1 ? "exercise" : "exercises"}
+          Next up:{" "}
+          <span className="font-semibold text-text">
+            {next.short} · {next.label}
+          </span>{" "}
+          — {next.count} {next.count === 1 ? "exercise" : "exercises"}
         </p>
       )}
     </div>
