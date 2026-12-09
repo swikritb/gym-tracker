@@ -289,7 +289,12 @@ function flush() {
 /** In order; one that keeps failing goes behind the rest, so it can't hold them up. */
 function nextToSend(): Entry | undefined {
   const unsent = outbox.filter((e) => e.userId === userId && e.landedAt === undefined);
-  return unsent.find((e) => (failures.get(e.id) ?? 0) < STUCK_AFTER) ?? unsent[0];
+  for (const e of unsent) {
+    if ((failures.get(e.id) ?? 0) < STUCK_AFTER) return e;
+    // A new exercise never gets overtaken: what follows may need it to exist.
+    if (e.op.t === "exercise" && e.op.create) return e;
+  }
+  return unsent[0];
 }
 
 async function run() {
@@ -319,8 +324,8 @@ async function run() {
     // behind the others once it keeps failing. Never lost.
     if (result === "error" || TRANSIENT.test(result.error)) {
       failures.set(entry.id, (failures.get(entry.id) ?? 0) + 1);
-      const others = outbox.some((e) => e.id !== entry.id && e.userId === userId && e.landedAt === undefined && (failures.get(e.id) ?? 0) < STUCK_AFTER);
-      if (others) continue;
+      const next = nextToSend();
+      if (next && next.id !== entry.id) continue;
       return retryLater();
     }
     // Refused (the server checked it and said no — it would say no again):
@@ -435,9 +440,9 @@ export function refresh(force = false): Promise<void> {
   fetching = (async () => {
     setStatus({ fetching: true });
     let res: Response;
+    // Only what changed since this copy (its cursor), when there is one.
+    const prev = base?.userId === forUser ? base : null;
     try {
-      // Only what changed since this copy (its cursor), when there is one.
-      const prev = base?.userId === forUser ? base : null;
       const url = prev?.cursor ? `/api/replica?since=${encodeURIComponent(prev.cursor)}` : "/api/replica";
       res = await fetch(url, { cache: "no-store", credentials: "same-origin" });
     } catch {
@@ -455,14 +460,13 @@ export function refresh(force = false): Promise<void> {
       return setStatus({ fetching: false, error: base ? null : "failed" });
     }
     if (userId !== forUser || next.userId !== forUser) return setStatus({ fetching: false });
-    let merged: Replica;
-    try {
-      merged = mergeReplica(base, next);
-    } catch {
-      // The copy it was a reply to is gone (signed out and in meanwhile): fetch it all next time.
+    // The reply fits the copy it was asked for; if that was swapped meanwhile (another
+    // tab saved a newer one), it's dropped — the next fetch asks again.
+    if (next.partial && base !== prev) {
       lastFetch = 0;
       return setStatus({ fetching: false });
     }
+    const merged = mergeReplica(prev, next);
     base = merged;
     saveBase(forUser, merged);
     status = { ...status, fetching: false, error: null };

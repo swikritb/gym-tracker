@@ -226,3 +226,12 @@ test("a newer exercise edit keeps the queued one's place and photo; delete drops
   const title: Op = { t: "dayTitle", weekday: 0, title: null };
   assert.equal(withoutExercise(title, "p"), title);
 });
+
+test("an edit never cancels a queued delete; a refused create takes its queued edits with it", () => {
+  const press = { id: "p", name: "Press", targetSets: 3, repMin: 5, repMax: 8, notes: null, imagePath: null };
+  const del: Op = { t: "exerciseDelete", exerciseId: "p" };
+  const edit: Op = { t: "exercise", exercise: press, photo: null, removePhoto: false, create: false };
+  assert.deepEqual(supersede(del, edit).op, del);
+  assert.equal(withoutExercise(edit, "p"), null);
+  assert.equal(withoutExercise(edit, "q"), edit);
+});

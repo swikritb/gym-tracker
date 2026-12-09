@@ -18,9 +18,13 @@ export function mergeReplica(prev: Replica | null, next: Replica): Replica {
       const changed = new Map(w.logs.map((l) => [l.exerciseId, l]));
       const old = before.get(w.date) ?? [];
       const had = new Set(old.map((l) => l.exerciseId));
-      // Changed logs keep their place; new ones go last.
       const logs = [...old.map((l) => changed.get(l.exerciseId) ?? l), ...w.logs.filter((l) => !had.has(l.exerciseId))];
-      return { ...w, logs: logs.filter((l) => exercises.has(l.exerciseId)) };
+      return { ...w, logs: byExercise(logs.filter((l) => exercises.has(l.exerciseId))) };
     }),
   };
+}
+
+/** A day's logs in one fixed order, the same from a full or a partial fetch. */
+export function byExercise<T extends { exerciseId: string }>(logs: T[]): T[] {
+  return [...logs].sort((a, b) => (a.exerciseId < b.exerciseId ? -1 : a.exerciseId > b.exerciseId ? 1 : 0));
 }

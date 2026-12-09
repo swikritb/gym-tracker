@@ -125,6 +125,8 @@ export function apply(r: Replica, op: Op): Replica {
  */
 export function supersede(older: Op, newer: Op): { op: Op; inPlace: boolean } {
   if (newer.t === "exercise") {
+    // An edit never cancels a delete that's waiting to be sent.
+    if (older.t === "exerciseDelete") return { op: older, inPlace: true };
     if (older.t !== "exercise") return { op: newer, inPlace: true };
     const keepPhoto = newer.photo === null && !newer.removePhoto;
     // Still a create if the queued one was (it hasn't reached the server yet).
@@ -143,6 +145,8 @@ export function withoutExercise(op: Op, exerciseId: string): Op | null {
     case "sets":
     case "restoreItem":
       return op.exerciseId === exerciseId ? null : op;
+    case "exercise":
+      return op.exercise.id === exerciseId ? null : op;
     case "addItems": {
       const items = op.items.filter((i) => i.exerciseId !== exerciseId);
       return items.length === 0 ? null : items.length === op.items.length ? op : { ...op, items };

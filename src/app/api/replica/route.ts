@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { safeTimezone, toDateStringIn, WEEKDAYS } from "@/lib/dates";
 import type { Replica, Workout } from "@/features/local/types";
+import { byExercise } from "@/features/local/merge";
 import { toExercise } from "@/services/mappers";
 
 const PAGE = 1000; // the API's row cap per request
@@ -52,8 +53,9 @@ export async function GET(request: Request) {
     const logsByDate = new Map<string, Workout["logs"]>();
     // Logs in write order; a log read twice (saved during this fetch): its last read wins.
     const latest = new Map(logs.map((l) => [l.id, l]));
-    // Nothing logged (yet): from now on, only what's new.
-    let cursor = sinceParam && since ? sinceParam : new Date().toISOString();
+    // The newest write read, by the database's clock (the app server's may differ).
+    // Nothing logged yet: no cursor, so the next fetch is whole (and tiny).
+    let cursor: string | null = sinceParam && since ? sinceParam : null;
     for (const l of latest.values()) {
       const date = l.workouts.workout_date;
       const list = logsByDate.get(date) ?? [];
@@ -68,7 +70,7 @@ export async function GET(request: Request) {
           : null,
       });
       logsByDate.set(date, list);
-      if (Date.parse(l.updated_at) > Date.parse(cursor)) cursor = l.updated_at;
+      if (!cursor || Date.parse(l.updated_at) > Date.parse(cursor)) cursor = l.updated_at;
     }
     const replica: Replica = {
       userId,
@@ -88,7 +90,7 @@ export async function GET(request: Request) {
         date: w.workout_date,
         title: w.title,
         completedAt: w.completed_at,
-        logs: logsByDate.get(w.workout_date) ?? [],
+        logs: byExercise(logsByDate.get(w.workout_date) ?? []),
       })),
       bodyWeights: bodyWeights.map((b) => ({ date: b.measured_on, weightKg: Number(b.weight_kg) })),
       cursor,
