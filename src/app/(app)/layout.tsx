@@ -16,7 +16,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <SideRail />
       <main
         id="main"
-        className="mx-auto w-full max-w-[1320px] min-w-0 flex-1 px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 md:px-10 md:pt-9 md:pb-16"
+        className="mx-auto w-full max-w-[1320px] min-w-0 flex-1 px-4 pt-[max(1.5rem,env(safe-area-inset-top))] [body:has(#sync-bar)_&]:pt-[calc(2.75rem+env(safe-area-inset-top))] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 md:px-10 md:pt-9 md:pb-16"
       >
         {children}
       </main>

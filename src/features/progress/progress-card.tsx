@@ -49,7 +49,7 @@ export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
         <EmptyProgress />
       ) : (
         <>
-          <div className="mb-4 flex gap-10">
+          <div className="mb-4 grid max-w-sm grid-cols-2 gap-4">
             <Stat label="Latest" value={lift.points.at(-1)!.weightKg} />
             <Stat label="Personal best" value={lift.bestKg} accent />
           </div>
@@ -93,7 +93,7 @@ function Stat({ label, value, accent }: { label: string; value: number; accent?:
   return (
     <div>
       <div className="label">{label}</div>
-      <div className={cn("mt-1 font-display text-[32px] tabular-nums", accent && "text-accent")}>
+      <div className={cn("mt-1 font-display text-[28px] tabular-nums whitespace-nowrap sm:text-[32px]", accent && "text-accent")}>
         {formatKg(value)}
         <small className="ml-1 font-mono text-[13px] font-normal text-muted">kg</small>
       </div>

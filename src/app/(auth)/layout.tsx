@@ -12,10 +12,10 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       </div>
       {children}
       <p className="mt-10 flex gap-4 text-[13px] text-muted">
-        <Link href="/privacy" className="hover:text-accent">
+        <Link href="/privacy" className="-my-3 inline-block py-3 hover:text-accent">
           Privacy
         </Link>
-        <Link href="/terms" className="hover:text-accent">
+        <Link href="/terms" className="-my-3 inline-block py-3 hover:text-accent">
           Terms
         </Link>
       </p>

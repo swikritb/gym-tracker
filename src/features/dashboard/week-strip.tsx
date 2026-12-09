@@ -12,33 +12,50 @@ export function WeekStrip({ week }: Pick<DashboardData, "week">) {
         <h2 id="week-h" className="text-lg font-semibold sm:text-xl">
           This week
         </h2>
-        <Link href="/routine" className="text-[13px] text-muted underline-offset-4 hover:text-accent hover:underline">
+        <Link href="/routine" className="-my-3 inline-flex min-h-11 items-center text-[13px] text-muted underline-offset-4 hover:text-accent hover:underline">
           Edit routine
         </Link>
       </div>
       {/* Swipeable on phones, 7 columns on larger screens */}
-      <ol className="-mx-5 flex snap-x snap-mandatory gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-7 sm:overflow-visible sm:px-0">
-        {week.map((d) => (
-          <li
-            key={d.weekday}
-            className={cn(
-              "flex min-w-[92px] shrink-0 snap-start flex-col gap-2.5 rounded-[3px] border border-line bg-surface-solid/50 p-3.5 sm:min-w-0",
-              d.isRest && "hatch-soft",
-              d.isToday && "border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]",
-            )}
-          >
-            <div className="flex h-[22px] items-center justify-between">
-              <span className="label">{d.short}</span>
-              {d.status === "trained" && (
-                <span className="grid size-5 place-items-center rounded-full bg-accent text-on-accent" aria-label="Done">
-                  <CheckIcon size={12} />
-                </span>
+      <ol className="-mx-5 flex snap-x snap-mandatory scroll-px-5 gap-2 overflow-x-auto px-5 sm:scroll-px-0 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-7 sm:overflow-visible sm:px-0">
+        {week.map((d) => {
+          const past = d.status !== "future" && !d.isToday;
+          const body = (
+            <>
+              <div className="flex h-[22px] items-center justify-between">
+                <span className="label">{d.short}</span>
+                {d.status === "trained" && (
+                  <span className="grid size-5 place-items-center rounded-full bg-accent text-on-accent" aria-label="Done">
+                    <CheckIcon size={12} />
+                  </span>
+                )}
+                {d.isToday && d.status !== "trained" && <Chip tone="accent">Today</Chip>}
+              </div>
+              <span className={cn("font-semibold", d.isRest && "text-muted")}>{d.label}</span>
+            </>
+          );
+          const box = cn(
+            "flex min-w-[92px] shrink-0 flex-col gap-2.5 rounded-[3px] border border-line bg-surface-solid/50 p-3.5 sm:min-w-0",
+            d.isRest && "hatch-soft",
+            d.isToday && "border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]",
+          );
+          return (
+            <li key={d.weekday} className="flex shrink-0 snap-start sm:shrink">
+              {/* Earlier days this week open for editing. */}
+              {past ? (
+                <Link
+                  href={`/day/${d.date}`}
+                  aria-label={`${d.short}: ${d.label}. Edit what you logged`}
+                  className={cn(box, "w-full transition-[border-color,transform] hover:border-accent/60 active:scale-[0.97]")}
+                >
+                  {body}
+                </Link>
+              ) : (
+                <div className={cn(box, "w-full")}>{body}</div>
               )}
-              {d.isToday && d.status !== "trained" && <Chip tone="accent">Today</Chip>}
-            </div>
-            <span className={cn("font-semibold", d.isRest && "text-muted")}>{d.label}</span>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
     </Card>
   );

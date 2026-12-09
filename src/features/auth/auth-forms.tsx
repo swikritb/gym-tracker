@@ -28,7 +28,7 @@ export function SignInForm({ notice }: { notice?: string }) {
         htmlFor="password"
         error={errors.password}
         hint={
-          <Link href="/forgot-password" className="underline underline-offset-4 hover:text-accent">
+          <Link href="/forgot-password" className="-my-3 inline-block py-3 underline underline-offset-4 hover:text-accent">
             Forgot password?
           </Link>
         }
