@@ -61,7 +61,7 @@ function Progress({ replica }: { replica: Replica }) {
             scroll={false}
             aria-current={e.id === current.id ? "page" : undefined}
             className={cn(
-              "block h-10 max-w-56 shrink-0 truncate rounded-[2px] border px-3.5 text-[13px] leading-[38px] transition-colors",
+              "block h-11 max-w-56 shrink-0 truncate rounded-[2px] border px-3.5 text-[13px] leading-[42px] transition-colors",
               e.id === current.id ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:text-text",
             )}
           >

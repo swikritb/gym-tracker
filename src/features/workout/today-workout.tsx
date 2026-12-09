@@ -83,6 +83,9 @@ type Props = {
 
 export function TodayWorkout({ date, timezone, title, initial, initiallyFinished, nextStreak, past = false }: Props) {
   const [rows, setRows] = useState(initial);
+  useEffect(() => {
+    latestRows.current = rows;
+  }, [rows]);
   const [finished, setFinished] = useState(initiallyFinished);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   /** Rest countdown after a tick. */
@@ -98,6 +101,8 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
     };
   }, [restEnd]);
   const { toast, show, dismiss } = useToast();
+  // The latest rows, for a toast's Undo that runs after later edits.
+  const latestRows = useRef<TodayExercise[]>([]);
 
   // Next keeps recently visited pages alive, so coming back to Home reuses this
   // component with fresh server data in `initial` (e.g. an exercise just added
@@ -265,6 +270,59 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
     );
   }
 
+  /**
+   * Typing a set's weight or reps also changes the later sets that matched it
+   * when the field was entered (and aren't ticked), so a new working weight is
+   * typed once, not per set. Decided on entering the field, so a set that only
+   * matches a half-typed value never follows; a cleared field changes only itself.
+   */
+  const following = useRef<{ rowId: string; i: number; field: "weight" | "reps"; sets: number[] } | null>(null);
+  function startTyping(row: TodayExercise, i: number, field: "weight" | "reps") {
+    const set = row.sets[i]!;
+    const sets = set.done ? [] : row.sets.flatMap((s, j) => (j > i && !s.done && s[field] === set[field] ? [j] : []));
+    following.current = { rowId: row.id, i, field, sets };
+  }
+  function typeSet(row: TodayExercise, i: number, field: "weight" | "reps", value: string) {
+    if (checkNewDay()) return;
+    const f = following.current;
+    const also = f && f.rowId === row.id && f.i === i && f.field === field && value !== "" ? f.sets : [];
+    changeSets(
+      row,
+      row.sets.map((s, j) => (j === i || (also.includes(j) && !s.done) ? { ...s, [field]: value } : s)),
+      "typing",
+    );
+  }
+
+  /** Every set not ticked yet takes the best weight (reps stay); Undo puts them back. */
+  function fillBest(row: TodayExercise) {
+    if (row.bestKg === null || checkNewDay()) return;
+    const weight = String(row.bestKg);
+    const before = row.sets.map((s) => s.weight);
+    buzz(8);
+    changeSets(
+      row,
+      row.sets.map((s) => (s.done ? s : { ...s, weight })),
+      "now",
+    );
+    show({
+      title: `${formatKg(row.bestKg)} kg on every set left`,
+      text: row.name,
+      action: {
+        label: "Undo",
+        // Sets still showing the filled weight (and not ticked since) get theirs back.
+        onClick: () => {
+          const now = latestRows.current.find((r) => r.id === row.id);
+          if (!now) return;
+          changeSets(
+            now,
+            now.sets.map((s, j) => (!s.done && s.weight === weight && before[j] !== undefined ? { ...s, weight: before[j]! } : s)),
+            "now",
+          );
+        },
+      },
+    });
+  }
+
   function addSet(row: TodayExercise) {
     if (row.sets.length >= MAX_SETS || checkNewDay()) return;
     const last = row.sets.at(-1);
@@ -394,14 +452,14 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                         <span className="max-sm:sr-only">Set </span>
                         {i + 1}
                       </span>
-                      <div className="flex h-11 min-w-0 flex-1 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent">
+                      <div className="flex h-11 min-w-0 flex-1 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent sm:max-w-64">
                         <button
                           type="button"
                           onClick={() => stepWeight(row, i, -STEP_KG)}
                           aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg less`}
-                          className="grid h-full w-7 shrink-0 place-items-center rounded-l-[3px] min-[360px]:w-9 text-muted transition-colors active:bg-accent/15 active:text-accent"
+                          className="grid h-full w-10 shrink-0 place-items-center rounded-l-[3px] border-r border-line bg-text/4 text-text transition-colors min-[360px]:w-11 active:bg-accent/20 active:text-accent"
                         >
-                          <MinusIcon size={14} />
+                          <MinusIcon size={18} />
                         </button>
                         <label className="flex h-full min-w-0 flex-1 items-center">
                           <span className="sr-only">
@@ -415,27 +473,28 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                             autoComplete="off"
                             value={s.weight}
                             placeholder="–"
-                            onChange={(e) => editSet(row, i, { weight: e.target.value })}
+                            onChange={(e) => typeSet(row, i, "weight", e.target.value)}
                             onFocus={(e) => {
                               e.target.select();
                               keepInView(e.target);
+                              startTyping(row, i, "weight");
                             }}
                             onKeyDown={(e) => {
                               if (e.key !== "Enter") return;
                               e.preventDefault();
                               document.getElementById(`r-${row.id}-${i}`)?.focus();
                             }}
-                            className="h-full w-full min-w-0 bg-transparent px-0.5 text-right font-display text-base tabular-nums min-[360px]:text-lg [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
+                            className="h-full w-full min-w-0 bg-transparent px-1 text-right font-display text-base tabular-nums min-[360px]:text-lg [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
                           />
-                          <span className="pr-1 font-mono text-xs text-muted max-[359px]:hidden">kg</span>
+                          <span className="pr-1.5 font-mono text-xs text-muted max-[359px]:hidden">kg</span>
                         </label>
                         <button
                           type="button"
                           onClick={() => stepWeight(row, i, STEP_KG)}
                           aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg more`}
-                          className="grid h-full w-7 shrink-0 place-items-center rounded-r-[3px] min-[360px]:w-9 text-muted transition-colors active:bg-accent/15 active:text-accent"
+                          className="grid h-full w-10 shrink-0 place-items-center rounded-r-[3px] border-l border-line bg-text/4 text-text transition-colors min-[360px]:w-11 active:bg-accent/20 active:text-accent"
                         >
-                          <PlusIcon size={14} />
+                          <PlusIcon size={18} />
                         </button>
                       </div>
                       <span className="text-muted max-sm:hidden" aria-hidden="true">
@@ -453,10 +512,11 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                           autoComplete="off"
                           value={s.reps}
                           placeholder={row.repMin === row.repMax ? String(row.repMax) : `${row.repMin}–${row.repMax}`}
-                          onChange={(e) => editSet(row, i, { reps: e.target.value.replace(/[^0-9]/g, "") })}
+                          onChange={(e) => typeSet(row, i, "reps", e.target.value.replace(/[^0-9]/g, ""))}
                           onFocus={(e) => {
                             e.target.select();
                             keepInView(e.target);
+                            startTyping(row, i, "reps");
                           }}
                           onKeyDown={(e) => {
                             if (e.key !== "Enter") return;
@@ -483,11 +543,17 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                       </button>
                     </div>
                   ))}
-                  <div className="flex gap-2 pt-1">
-                    <Button variant="ghost" onClick={() => addSet(row)} disabled={row.sets.length >= MAX_SETS} className="min-h-10 px-3 text-[13px]">
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {/* One tap to start every set left at your best (PR) weight. */}
+                    {row.bestKg !== null && row.bestKg > 0 && row.sets.some((s) => !s.done && parseWeight(s.weight) !== row.bestKg) && (
+                      <Button variant="ghost" onClick={() => fillBest(row)} className="min-h-11 px-3 text-[13px]">
+                        Use best · {formatKg(row.bestKg)} kg
+                      </Button>
+                    )}
+                    <Button variant="ghost" onClick={() => addSet(row)} disabled={row.sets.length >= MAX_SETS} className="min-h-11 px-3 text-[13px]">
                       <PlusIcon size={14} /> Add set
                     </Button>
-                    <Button variant="ghost" onClick={() => removeSet(row)} disabled={row.sets.length <= 1} className="min-h-10 px-3 text-[13px]">
+                    <Button variant="ghost" onClick={() => removeSet(row)} disabled={row.sets.length <= 1} className="min-h-11 px-3 text-[13px]">
                       <MinusIcon size={14} /> Remove last
                     </Button>
                   </div>
