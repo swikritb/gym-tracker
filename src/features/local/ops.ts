@@ -5,7 +5,7 @@
  * twice (e.g. the reply was lost) is harmless; new routine items get their ids
  * here, on the phone, for the same reason.
  */
-import type { DateString, Weekday } from "@/types/domain";
+import type { DateString, Exercise, Weekday } from "@/types/domain";
 import { summarize } from "./derive";
 import type { LoggedSet, Replica } from "./types";
 
@@ -19,7 +19,18 @@ export type Op =
   | { t: "addItems"; weekday: Weekday; items: { itemId: string; exerciseId: string }[] }
   | { t: "removeItem"; itemId: string }
   | { t: "restoreItem"; weekday: Weekday; itemId: string; exerciseId: string; index: number }
-  | { t: "reorder"; weekday: Weekday; itemIds: string[] };
+  | { t: "reorder"; weekday: Weekday; itemIds: string[] }
+  /**
+   * Create or edit an exercise (its id is made on the phone). `photo`: a new
+   * photo waiting on the phone (./photos.ts) — `exercise.imagePath` is then
+   * `local:<key>` until the server has it; `removePhoto`: drop the current one.
+   */
+  | { t: "exercise"; exercise: Exercise; photo: string | null; removePhoto: boolean }
+  /** Delete an exercise everywhere, with its history (like the server's cascade). */
+  | { t: "exerciseDelete"; exerciseId: string };
+
+/** Marks a photo that's still on the phone: `local:<key>`. */
+export const LOCAL_PHOTO = "local:";
 
 /**
  * Ops with the same key replace each other: only the latest needs sending
@@ -39,6 +50,10 @@ export function keyOf(op: Op): string | null {
       return `title|${op.weekday}`;
     case "reorder":
       return `order|${op.weekday}`;
+    case "exercise":
+      return `ex|${op.exercise.id}`;
+    case "exerciseDelete":
+      return `ex|${op.exerciseId}`;
     default:
       return null;
   }
@@ -82,6 +97,48 @@ export function apply(r: Replica, op: Op): Replica {
         const items = [...d.items].sort((a, b) => (at.get(a.itemId) ?? Infinity) - (at.get(b.itemId) ?? Infinity));
         return { ...d, items };
       });
+    case "exercise": {
+      const existing = r.exercises.find((e) => e.id === op.exercise.id);
+      // The photo: a new one on the phone, removed, or whatever it has now.
+      const imagePath = op.photo ? LOCAL_PHOTO + op.photo : op.removePhoto ? null : (existing?.imagePath ?? null);
+      const rest = r.exercises.filter((e) => e.id !== op.exercise.id);
+      return { ...r, exercises: [...rest, { ...op.exercise, imagePath }].sort((a, b) => a.name.localeCompare(b.name)) };
+    }
+    case "exerciseDelete":
+      return {
+        ...r,
+        exercises: r.exercises.filter((e) => e.id !== op.exerciseId),
+        routine: r.routine.map((d) => ({ ...d, items: d.items.filter((i) => i.exerciseId !== op.exerciseId) })),
+        workouts: r.workouts.map((w) =>
+          w.logs.some((l) => l.exerciseId === op.exerciseId) ? { ...w, logs: w.logs.filter((l) => l.exerciseId !== op.exerciseId) } : w,
+        ),
+      };
+  }
+}
+
+/**
+ * A newer change with the same key replacing an unsent one. Exercise edits
+ * keep the earlier one's place in the queue (later changes may need the
+ * exercise to exist) and its photo, unless this edit changes the photo.
+ */
+export function supersede(older: Op, newer: Op): { op: Op; inPlace: boolean } {
+  if (newer.t === "exercise") {
+    const keepPhoto = older.t === "exercise" && newer.photo === null && !newer.removePhoto;
+    return { op: keepPhoto ? { ...newer, photo: older.photo, removePhoto: older.removePhoto } : newer, inPlace: true };
+  }
+  return { op: newer, inPlace: newer.t === "exerciseDelete" };
+}
+
+/** Whether an unsent change is about this exercise (dropped when it's deleted). */
+export function mentionsExercise(op: Op, exerciseId: string): boolean {
+  switch (op.t) {
+    case "sets":
+    case "restoreItem":
+      return op.exerciseId === exerciseId;
+    case "addItems":
+      return op.items.some((i) => i.exerciseId === exerciseId);
+    default:
+      return false;
   }
 }
 

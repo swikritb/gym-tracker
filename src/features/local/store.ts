@@ -2,10 +2,12 @@
 
 import { useSyncExternalStore } from "react";
 import { deleteBodyWeight, saveBodyWeight } from "@/features/body/actions";
-import { addItems, removeFromDay, reorderDay, restoreToDay, setDayTitle } from "@/features/routine/actions";
+import { addItems, deleteExercise, removeFromDay, reorderDay, restoreToDay, saveExercise, setDayTitle } from "@/features/routine/actions";
 import { finishWorkout, saveExerciseSets } from "@/features/workout/actions";
 import { isNetworkError, isRedirect } from "@/lib/network";
-import { apply, keyOf, type Op } from "./ops";
+import { apply, keyOf, mentionsExercise, supersede, type Op } from "./ops";
+import { clearPhotos, getPhoto, prunePhotos } from "./photos";
+import { mergeReplica } from "./merge";
 import { uuid } from "@/lib/uuid";
 import { BASE_PREFIX, clearLocalData } from "./clear";
 import type { LoggedSet, Replica } from "./types";
@@ -223,6 +225,7 @@ export function startLocal(forUser: string) {
 /** Signed out: forget the data on the phone (unsent changes too — the sign-out button warns first). */
 export function clearLocal() {
   clearLocalData();
+  clearPhotos();
   mutate((entries) => entries.filter((e) => e.userId !== userId));
   base = null;
   userId = null;
@@ -244,10 +247,20 @@ export function dispatch(op: Op) {
   const forUser = userId;
   const key = keyOf(op);
   // A newer change replaces an unsent one with the same key (latest sets, latest title…),
-  // and goes to the back so it's sent after anything it may depend on. One being sent,
-  // or already sent, stays: the new one follows it.
-  const replaced = (e: Entry) => key !== null && e.key === key && e.userId === forUser && e.landedAt === undefined && !e.sending;
-  mutate((entries) => [...entries.filter((e) => !replaced(e)), { id: uuid(), userId: forUser, key, op }]);
+  // and goes to the back so it's sent after anything it may depend on (exercise
+  // edits keep their place instead: see supersede). One being sent, or already
+  // sent, stays: the new one follows it.
+  const replaceable = (e: Entry) => key !== null && e.key === key && e.userId === forUser && e.landedAt === undefined && !e.sending;
+  mutate((entries) => {
+    // A deleted exercise's unsent sets and routine adds would only fail.
+    const deleted = op.t === "exerciseDelete" ? op.exerciseId : null;
+    const kept = deleted ? entries.filter((e) => e.userId !== forUser || e.landedAt !== undefined || e.sending || !mentionsExercise(e.op, deleted)) : entries;
+    const older = kept.find(replaceable);
+    if (!older) return [...kept, { id: uuid(), userId: forUser, key, op }];
+    const { op: merged, inPlace } = supersede(older.op, op);
+    const entry: Entry = { id: uuid(), userId: forUser, key, op: merged };
+    return inPlace ? kept.map((e) => (e === older ? entry : e)) : [...kept.filter((e) => e !== older), entry];
+  });
   flush();
 }
 
@@ -349,6 +362,23 @@ async function send(op: Op): Promise<Result> {
       return normal(await restoreToDay({ weekday: op.weekday, exerciseId: op.exerciseId, index: op.index, itemId: op.itemId }));
     case "reorder":
       return normal(await reorderDay({ weekday: op.weekday, ids: op.itemIds }));
+    case "exercise": {
+      const e = op.exercise;
+      const form = new FormData();
+      form.set("id", e.id);
+      form.set("name", e.name);
+      form.set("targetSets", String(e.targetSets));
+      form.set("repMin", String(e.repMin));
+      form.set("repMax", String(e.repMax));
+      form.set("notes", e.notes ?? "");
+      form.set("removeImage", String(op.removePhoto));
+      // The photo waits on the phone; if it's gone (storage cleared), the rest is still saved.
+      const photo = op.photo ? await getPhoto(op.photo) : null;
+      if (photo) form.set("image", new File([photo], `photo.${photo.type.split("/")[1] ?? "jpg"}`, { type: photo.type }));
+      return normal(await saveExercise(form));
+    }
+    case "exerciseDelete":
+      return normal(await deleteExercise(op.exerciseId));
   }
 }
 
@@ -390,7 +420,10 @@ export function refresh(force = false): Promise<void> {
     setStatus({ fetching: true });
     let res: Response;
     try {
-      res = await fetch("/api/replica", { cache: "no-store", credentials: "same-origin" });
+      // Only what changed since this copy (its cursor), when there is one.
+      const prev = base?.userId === forUser ? base : null;
+      const url = prev?.cursor ? `/api/replica?since=${encodeURIComponent(prev.cursor)}` : "/api/replica";
+      res = await fetch(url, { cache: "no-store", credentials: "same-origin" });
     } catch {
       return setStatus({ fetching: false, error: base ? null : "offline" });
     }
@@ -406,10 +439,20 @@ export function refresh(force = false): Promise<void> {
       return setStatus({ fetching: false, error: base ? null : "failed" });
     }
     if (userId !== forUser || next.userId !== forUser) return setStatus({ fetching: false });
-    base = next;
-    saveBase(forUser, next);
+    let merged: Replica;
+    try {
+      merged = mergeReplica(base, next);
+    } catch {
+      // The copy it was a reply to is gone (signed out and in meanwhile): fetch it all next time.
+      lastFetch = 0;
+      return setStatus({ fetching: false });
+    }
+    base = merged;
+    saveBase(forUser, merged);
     status = { ...status, fetching: false, error: null };
     mutate((entries) => entries.filter((e) => e.landedAt === undefined || e.landedAt >= startedAt));
+    // Photos the server has by now (or that no change needs) leave the phone.
+    void prunePhotos(new Set(outbox.flatMap((e) => (e.op.t === "exercise" && e.op.photo ? [e.op.photo] : []))));
   })().finally(() => {
     fetching = null;
   });

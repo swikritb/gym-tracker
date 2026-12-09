@@ -14,8 +14,8 @@ const optionalText = (max: number) =>
 
 export const exerciseFormSchema = z
   .object({
-    id: z.uuid().optional(),
-    weekday: weekdaySchema.optional(),
+    /** Made on the phone for a new exercise, so a queued save can be sent twice safely. */
+    id: z.uuid(),
     name: z.string().trim().min(1, "Give it a name").max(80, "Keep it under 80 characters"),
     targetSets: z.coerce.number().int().min(1, "At least 1 set").max(20, "Max 20 sets"),
     repMin: z.coerce.number().int().min(1, "At least 1 rep").max(100),

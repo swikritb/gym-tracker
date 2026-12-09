@@ -4,11 +4,12 @@ import { useMemo } from "react";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { routineDays } from "@/features/local/derive";
 import { LocalGate, useToday } from "@/features/local/local-gate";
+import { usePhotoUrls } from "@/features/local/photos";
 import type { Replica } from "@/features/local/types";
 import { weekdayOf } from "@/lib/dates";
 import { RoutineEditor } from "./routine-editor";
 
-/** The Routine page, from the phone's copy of the data (works offline, except photos and new exercises). */
+/** The Routine page, from the phone's copy of the data (works offline). */
 export function RoutineView() {
   return <LocalGate fallback={<PageSkeleton label="Loading routine" />}>{(r) => <Routine replica={r} />}</LocalGate>;
 }
@@ -16,12 +17,8 @@ export function RoutineView() {
 function Routine({ replica }: { replica: Replica }) {
   const today = useToday(replica.profile.timezone);
   const routine = useMemo(() => routineDays(replica), [replica]);
-  // Photos are served from a stable, cacheable URL (app/photos/[...path]),
-  // so the phone downloads each one once instead of on every visit.
-  const imageUrls = useMemo(() => {
-    const urls: Record<string, string> = {};
-    for (const e of replica.exercises) if (e.imagePath) urls[e.imagePath] = `/photos/${e.imagePath}`;
-    return urls;
-  }, [replica.exercises]);
+  // Photos: a stable, cacheable URL (app/photos/[...path]) so the phone downloads
+  // each once and has it offline — or, not uploaded yet, the copy on the phone.
+  const imageUrls = usePhotoUrls(replica.exercises.flatMap((e) => (e.imagePath ? [e.imagePath] : [])));
   return <RoutineEditor routine={routine} library={replica.exercises} imageUrls={imageUrls} todayWeekday={weekdayOf(today)} />;
 }
