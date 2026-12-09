@@ -39,7 +39,9 @@ function DashboardBody({ replica }: { replica: Replica }) {
     <>
       <header className="mb-4 animate-rise md:mb-8">
         <p className="label mb-2 md:mb-3">{formatLong(data.today)}</p>
-        <h1 className="font-display text-[clamp(30px,8vw,58px)] wrap-break-word">{data.isRestDay ? "Rest day." : <>{data.todayTitle} day.</>}</h1>
+        <h1 className="font-display text-[clamp(30px,8vw,58px)] wrap-break-word">
+          {data.finished ? "Done for today." : data.isRestDay ? "Rest day." : <>{data.todayTitle} day.</>}
+        </h1>
         <p className="mt-1.5 text-sm text-muted md:mt-2.5 md:text-[15px]">
           {greeting(data.profile.timezone)}
           {name ? `, ${name}` : ""}.

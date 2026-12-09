@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { CheckIcon } from "@/components/icons";
 import { Card } from "@/components/ui/card";
-import { Chip } from "@/components/ui/chip";
 import { cn } from "@/components/ui/cn";
 import type { DashboardData } from "@/features/local/derive";
 
@@ -22,20 +21,23 @@ export function WeekStrip({ week }: Pick<DashboardData, "week">) {
           const past = d.status !== "future" && !d.isToday;
           const body = (
             <>
-              <div className="flex h-[22px] items-center justify-between">
+              <div className="flex h-[22px] min-w-0 items-center justify-between gap-1">
                 <span className="label">{d.short}</span>
                 {d.status === "trained" && (
-                  <span className="grid size-5 place-items-center rounded-full bg-accent text-on-accent" aria-label="Done">
-                    <CheckIcon size={12} />
+                  <span className="grid size-4 shrink-0 place-items-center rounded-full bg-accent text-on-accent" aria-label="Done">
+                    <CheckIcon size={10} />
                   </span>
                 )}
-                {d.isToday && d.status !== "trained" && <Chip tone="accent">Today</Chip>}
+                {d.isToday && d.status !== "trained" && <span className="size-2 shrink-0 rounded-full bg-accent" aria-label="Today" />}
               </div>
-              <span className={cn("font-semibold", d.isRest && "text-muted")}>{d.label}</span>
+              {/* Long day names never spill out of a narrow column. */}
+              <span className={cn("truncate text-[15px] font-semibold sm:text-xs md:text-sm lg:text-[15px]", d.isRest && "text-muted")} title={d.label}>
+                {d.label}
+              </span>
             </>
           );
           const box = cn(
-            "flex min-w-[92px] shrink-0 flex-col gap-2.5 rounded-[3px] border border-line bg-surface-solid/50 p-3.5 sm:min-w-0",
+            "flex min-w-[92px] shrink-0 flex-col gap-2.5 rounded-[3px] border border-line bg-surface-solid/50 p-3.5 sm:min-w-0 sm:p-2.5 lg:p-3.5",
             d.isRest && "hatch-soft",
             d.isToday && "border-accent shadow-[inset_0_0_0_1px_var(--color-accent)]",
           );

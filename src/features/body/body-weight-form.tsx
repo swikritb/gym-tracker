@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { addDays } from "@/lib/dates";
+import { addDays, formatLong } from "@/lib/dates";
 import { buzz } from "@/lib/haptics";
 import { Field, FormMessage, Input } from "@/components/ui/field";
 import { dispatch } from "@/features/local/store";
@@ -29,9 +29,11 @@ type Props = {
   latestKg: number | null;
   /** Compact = weight only, logged for today (dashboard). */
   compact?: boolean;
+  /** Today already has an entry: the button changes it rather than reading as if nothing's logged. */
+  loggedToday?: boolean;
 };
 
-export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
+export function BodyWeightForm({ today, latestKg, compact = false, loggedToday = false }: Props) {
   const [state, setState] = useState<FormState>({ ok: true });
   const errors = state.fieldErrors ?? {};
   const weightError = errors.weightKg?.[0] ?? errors.date?.[0];
@@ -40,6 +42,8 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
   // to today and overwrite today's entry on the next save.
   const [weight, setWeight] = useState(latestKg === null ? "" : String(latestKg));
   const [date, setDate] = useState(today);
+  // Another day than today/yesterday: the calendar field appears.
+  const [otherDay, setOtherDay] = useState(false);
 
   /** Saved on the phone at once (shows everywhere), sent when there's signal. */
   function submit(e: FormEvent) {
@@ -58,6 +62,7 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
     const onEdit = (e: Event) => {
       const { date: d, weightKg } = (e as CustomEvent<EditWeightDetail>).detail;
       setDate(d);
+      setOtherDay(d !== today && d !== addDays(today, -1));
       setWeight(String(weightKg));
       const input = document.getElementById("bw-weight") as HTMLInputElement | null;
       input?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -65,7 +70,7 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
     };
     window.addEventListener(EDIT_WEIGHT_EVENT, onEdit);
     return () => window.removeEventListener(EDIT_WEIGHT_EVENT, onEdit);
-  }, [compact]);
+  }, [compact, today]);
 
   if (compact) {
     return (
@@ -88,8 +93,8 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
             />
             <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-sm text-muted">kg</span>
           </div>
-          <Button type="submit" className="shrink-0">
-            Log today
+          <Button type="submit" variant={loggedToday ? "ghost" : "accent"} className="shrink-0">
+            {loggedToday ? "Update today" : "Log today"}
           </Button>
         </div>
         {weightError ? <p className="text-[13px] text-danger">{weightError}</p> : <FormMessage ok={state.ok} message={state.message} />}
@@ -97,8 +102,19 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
     );
   }
 
+  const quick = [
+    { label: "Today", value: today },
+    { label: "Yesterday", value: addDays(today, -1) },
+  ];
+  const chip = (on: boolean) =>
+    cn(
+      "h-11 rounded-[2px] border px-3.5 text-[13px] transition-[color,background-color,transform] duration-150 active:scale-95",
+      on ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:text-text",
+    );
+
+  // Weight, then the day (in words, not a locale-dependent 09/12 that reads as 12 Sep), then one full-width Save.
   return (
-    <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start sm:[&>button]:mt-[22px]">
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       <Field label="Weight (kg)" htmlFor="bw-weight" error={errors.weightKg}>
         <Input
           id="bw-weight"
@@ -112,32 +128,52 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
           className="tabular-nums"
         />
       </Field>
-      <Field label="Date" htmlFor="bw-date" error={errors.date}>
-        <Input id="bw-date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} max={today} aria-invalid={Boolean(errors.date)} />
-        <div className="flex gap-2" role="group" aria-label="Quick date">
-          {[
-            { label: "Today", value: today },
-            { label: "Yesterday", value: addDays(today, -1) },
-          ].map((d) => (
+      <fieldset className="flex flex-col gap-2">
+        <legend className="label mb-2">Day</legend>
+        <div className="flex flex-wrap gap-2">
+          {quick.map((d) => (
             <button
               key={d.label}
               type="button"
-              onClick={() => setDate(d.value)}
-              aria-pressed={date === d.value}
-              className={cn(
-                "h-10 rounded-[2px] border px-3.5 text-[13px] transition-[color,background-color,transform] duration-150 active:scale-95",
-                date === d.value ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:text-text",
-              )}
+              onClick={() => {
+                setDate(d.value);
+                setOtherDay(false);
+              }}
+              aria-pressed={!otherDay && date === d.value}
+              className={chip(!otherDay && date === d.value)}
             >
               {d.label}
             </button>
           ))}
+          <button type="button" onClick={() => setOtherDay(true)} aria-pressed={otherDay} className={chip(otherDay)}>
+            Other day
+          </button>
         </div>
-      </Field>
-      <Button type="submit">Save</Button>
-      <div className="sm:col-span-3">
-        <FormMessage ok={state.ok} message={state.fieldErrors ? undefined : state.message} />
-      </div>
+        {otherDay && (
+          <>
+            <label htmlFor="bw-date" className="sr-only">
+              Date
+            </label>
+            <Input
+              id="bw-date"
+              name="date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              max={today}
+              aria-invalid={Boolean(errors.date)}
+            />
+          </>
+        )}
+        <p className="text-[13px] text-muted" aria-live="polite">
+          {isValidDate(date) ? formatLong(date) : "Pick a date"}
+        </p>
+        {errors.date?.[0] && <p className="text-[13px] text-danger">{errors.date[0]}</p>}
+      </fieldset>
+      <Button type="submit" className="w-full sm:w-auto sm:self-start">
+        Save
+      </Button>
+      <FormMessage ok={state.ok} message={state.fieldErrors ? undefined : state.message} />
     </form>
   );
 }

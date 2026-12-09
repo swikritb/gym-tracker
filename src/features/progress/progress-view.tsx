@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useMemo } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { LineChart } from "@/components/charts/line-chart";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { Card } from "@/components/ui/card";
@@ -25,6 +25,7 @@ export function ProgressView() {
 
 function Progress({ replica }: { replica: Replica }) {
   const param = useSearchParams().get("exercise") ?? undefined;
+  const [showAll, setShowAll] = useState(false);
   const points = useMemo(() => liftPoints(replica), [replica]);
   const byId = new Map(replica.exercises.map((e) => [e.id, e]));
   const exercises = exerciseStats(replica, points).flatMap((s) => byId.get(s.exerciseId) ?? []);
@@ -50,11 +51,15 @@ function Progress({ replica }: { replica: Replica }) {
   const first = history[0]!;
   const latest = history.at(-1)!;
   const prCount = history.filter((h) => h.isPr).length;
+  // The 6 most recent exercises (plus the one open), the rest a tap away: no wall of chips before the chart.
+  const FEW = 6;
+  const shown = showAll ? exercises : exercises.filter((e, i) => i < FEW || e.id === current.id);
+  const thisYear = String(new Date().getFullYear());
 
   return (
     <div className="flex flex-col gap-4">
       <nav aria-label="Exercises" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] fade-x sm:mx-0 sm:flex-wrap sm:px-0">
-        {exercises.map((e) => (
+        {shown.map((e) => (
           <Link
             key={e.id}
             href={`/progress?exercise=${e.id}`}
@@ -68,6 +73,16 @@ function Progress({ replica }: { replica: Replica }) {
             {e.name}
           </Link>
         ))}
+        {exercises.length > FEW && (
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
+            aria-expanded={showAll}
+            className="h-11 shrink-0 rounded-[2px] px-3 text-[13px] text-muted underline-offset-4 hover:text-accent hover:underline"
+          >
+            {showAll ? "Fewer" : `All ${exercises.length} exercises`}
+          </button>
+        )}
       </nav>
 
       <Card aria-labelledby="ex-h">
@@ -85,7 +100,7 @@ function Progress({ replica }: { replica: Replica }) {
           highlight={best}
           ariaLabel={`${current.name} weight over the last ${chartPoints.length} sessions`}
         />
-        {chartPoints.length === 1 && <p className="mt-2 text-[13px] text-muted">Log {current.name} again to see a trend line.</p>}
+        {chartPoints.length < 3 && <p className="mt-2 text-[13px] text-muted">A trend shows after 3 sessions of {current.name}.</p>}
       </Card>
 
       <Card aria-labelledby="hist-h">
@@ -109,7 +124,8 @@ function Progress({ replica }: { replica: Replica }) {
             {[...history].reverse().map((p) => (
               <tr key={p.date} className="border-b border-line last:border-0">
                 <td className="py-3">
-                  {formatShort(p.date)} <span className="text-muted">{p.date.slice(0, 4)}</span>
+                  {formatShort(p.date)}
+                  {p.date.slice(0, 4) !== thisYear && <span className="text-muted"> {p.date.slice(0, 4)}</span>}
                   {p.isPr && <span className="ml-2 rounded-[2px] bg-accent px-1.5 py-0.5 font-mono text-[10px] text-on-accent">PR</span>}
                 </td>
                 <td className="py-3 text-right tabular-nums">{formatKg(p.weightKg)} kg</td>

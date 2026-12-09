@@ -71,10 +71,15 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
               )}
             >
               <span className={cn("label", active && "text-accent!")}>{WEEKDAY_SHORT[d.weekday]}</span>
-              <span className={cn("max-w-full truncate text-[11px] sm:text-xs", rest ? "text-muted" : "font-semibold")}>
+              <span className={cn("max-w-full truncate text-[11px] sm:text-xs", rest ? "text-text/70" : "font-semibold")}>
                 {rest ? "Rest" : d.title || `${d.items.length} ex`}
               </span>
-              {d.weekday === todayWeekday && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-accent" aria-label="Today" />}
+              {/* Today: a bar along the bottom edge, like the bottom nav's current tab. */}
+              {d.weekday === todayWeekday && (
+                <span className="absolute inset-x-2 bottom-1 h-0.5 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]">
+                  <span className="sr-only">Today</span>
+                </span>
+              )}
             </button>
           );
         })}

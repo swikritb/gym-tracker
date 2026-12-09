@@ -88,6 +88,8 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
   }, [rows]);
   const [finished, setFinished] = useState(initiallyFinished);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  // A finished workout folds into a summary, so the rest of Home is in reach; the sets stay one tap away.
+  const [expanded, setExpanded] = useState(false);
   /** Rest countdown after a tick. */
   const [rest, setRest] = useState<Rest | null>(null);
   // Phone locked or in another app: the service worker sends "Rest over" (if alerts are on in Profile).
@@ -383,192 +385,204 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
         <div className="h-full bg-accent shadow-[0_0_12px_var(--color-accent)] transition-[width] duration-500 ease-out-expo" style={{ width: `${pct}%` }} />
       </div>
 
-      <ul className="mt-5 border-t border-line">
-        {rows.map((row) => {
-          const complete = allDone(row.sets);
-          const setsDone = row.sets.filter((s) => s.done).length;
-          const isOpen = open.has(row.id);
-          return (
-            <li
-              key={row.id}
-              id={`row-${row.id}`}
-              className={cn("border-b border-line py-3", row.id === nextId && "bg-linear-to-r from-accent/8 to-transparent to-70%")}
-            >
-              <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-x-3.5">
-                <button
-                  type="button"
-                  onClick={() => quickTick(row)}
-                  aria-pressed={complete}
-                  aria-label={`${complete ? "Mark not done" : "Mark all sets done"}: ${row.name}`}
-                  className={cn(
-                    "grid size-11 place-items-center rounded-full border-[1.5px] transition-all duration-200 active:scale-95",
-                    complete
-                      ? "border-accent bg-accent text-on-accent"
-                      : setsDone > 0
-                        ? "border-accent text-accent"
-                        : "border-line-strong text-transparent hover:border-accent hover:text-accent/55",
-                  )}
+      {finished && !past && !expanded ? (
+        <FinishedSummary rows={rows} onShow={() => setExpanded(true)} />
+      ) : (
+        <>
+          <ul className="mt-5 border-t border-line">
+            {rows.map((row) => {
+              const complete = allDone(row.sets);
+              const setsDone = row.sets.filter((s) => s.done).length;
+              const isOpen = open.has(row.id);
+              return (
+                <li
+                  key={row.id}
+                  id={`row-${row.id}`}
+                  className={cn("border-b border-line py-3", row.id === nextId && "bg-linear-to-r from-accent/8 to-transparent to-70%")}
                 >
-                  <CheckIcon size={20} />
-                </button>
+                  <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-x-3.5">
+                    <button
+                      type="button"
+                      onClick={() => quickTick(row)}
+                      aria-pressed={complete}
+                      aria-label={`${complete ? "Mark not done" : "Mark all sets done"}: ${row.name}`}
+                      className={cn(
+                        "grid size-11 place-items-center rounded-full border-[1.5px] transition-all duration-200 active:scale-95",
+                        complete
+                          ? "border-accent bg-accent text-on-accent"
+                          : setsDone > 0
+                            ? "border-accent text-accent"
+                            : "border-line-strong text-transparent hover:border-accent hover:text-accent/55",
+                      )}
+                    >
+                      <CheckIcon size={20} />
+                    </button>
 
-                <button type="button" onClick={() => toggleOpen(row.id)} aria-expanded={isOpen} aria-controls={`sets-${row.id}`} className="min-w-0 text-left">
-                  <span
-                    className={cn(
-                      "flex flex-wrap items-center gap-2 text-base font-semibold wrap-anywhere",
-                      complete && "text-muted line-through decoration-muted/50",
-                    )}
-                  >
-                    {row.name}
-                    {row.isNewPr && <Chip tone="accent">New PR</Chip>}
-                  </span>
-                  <span className="mt-0.5 block text-[13px] text-muted">
-                    {row.target}
-                    {/* 0 kg is bodyweight (or a blank that was saved), not a number worth showing */}
-                    {row.lastKg !== null && row.lastKg > 0 && <> · Last {formatKg(row.lastKg)} kg</>}
-                    {row.bestKg !== null && row.bestKg > 0 && <> · Best {formatKg(row.bestKg)} kg</>}
-                  </span>
-                  {!isOpen && <span className="mt-0.5 block truncate font-mono text-[12px] text-muted/80">{summary(row.sets)}</span>}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleOpen(row.id)}
-                  aria-label={`${isOpen ? "Hide" : "Show"} sets for ${row.name}`}
-                  className="flex h-11 items-center gap-1.5 pl-2 text-[13px] text-muted hover:text-text"
-                >
-                  <span className="tabular-nums">
-                    <span className={cn("font-semibold", setsDone > 0 && "text-text")}>{setsDone}</span>/{row.sets.length}
-                  </span>
-                  <ChevronRightIcon size={16} className={cn("transition-transform", isOpen && "rotate-90")} />
-                </button>
-              </div>
-
-              {isOpen && (
-                <div id={`sets-${row.id}`} className="mt-3 flex flex-col gap-2 sm:ml-[58px]">
-                  {row.sets.map((s, i) => (
-                    <div key={i} className={cn("flex items-center gap-1 min-[360px]:gap-1.5 sm:gap-2", s.done && "opacity-70")}>
-                      <span className="w-5 shrink-0 text-center font-mono text-[12px] text-muted sm:w-11 sm:text-left">
-                        <span className="max-sm:sr-only">Set </span>
-                        {i + 1}
-                      </span>
-                      <div className="flex h-11 min-w-0 flex-1 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent sm:max-w-64">
-                        <button
-                          type="button"
-                          onClick={() => stepWeight(row, i, -STEP_KG)}
-                          aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg less`}
-                          className="grid h-full w-10 shrink-0 place-items-center rounded-l-[3px] border-r border-line bg-text/4 text-text transition-colors min-[360px]:w-11 active:bg-accent/20 active:text-accent"
-                        >
-                          <MinusIcon size={18} />
-                        </button>
-                        <label className="flex h-full min-w-0 flex-1 items-center">
-                          <span className="sr-only">
-                            {row.name} set {i + 1} weight in kilograms
-                          </span>
-                          <input
-                            id={`w-${row.id}-${i}`}
-                            type="text"
-                            inputMode="decimal"
-                            enterKeyHint="next"
-                            autoComplete="off"
-                            value={s.weight}
-                            placeholder="–"
-                            onChange={(e) => typeSet(row, i, "weight", e.target.value)}
-                            onFocus={(e) => {
-                              e.target.select();
-                              keepInView(e.target);
-                              startTyping(row, i, "weight");
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key !== "Enter") return;
-                              e.preventDefault();
-                              document.getElementById(`r-${row.id}-${i}`)?.focus();
-                            }}
-                            className="h-full w-full min-w-0 bg-transparent px-1 text-right font-display text-base tabular-nums min-[360px]:text-lg [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
-                          />
-                          <span className="pr-1.5 font-mono text-xs text-muted max-[359px]:hidden">kg</span>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => stepWeight(row, i, STEP_KG)}
-                          aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg more`}
-                          className="grid h-full w-10 shrink-0 place-items-center rounded-r-[3px] border-l border-line bg-text/4 text-text transition-colors min-[360px]:w-11 active:bg-accent/20 active:text-accent"
-                        >
-                          <PlusIcon size={18} />
-                        </button>
-                      </div>
-                      <span className="text-muted max-sm:hidden" aria-hidden="true">
-                        ×
-                      </span>
-                      <label className="flex h-11 w-[52px] shrink-0 items-center rounded-[3px] min-[360px]:w-[60px] sm:w-[68px] border border-line-strong bg-bg/60 focus-within:border-accent">
-                        <span className="sr-only">
-                          {row.name} set {i + 1} reps
-                        </span>
-                        <input
-                          id={`r-${row.id}-${i}`}
-                          type="text"
-                          inputMode="numeric"
-                          enterKeyHint={i < row.sets.length - 1 ? "next" : "done"}
-                          autoComplete="off"
-                          value={s.reps}
-                          placeholder={row.repMin === row.repMax ? String(row.repMax) : `${row.repMin}–${row.repMax}`}
-                          onChange={(e) => typeSet(row, i, "reps", e.target.value.replace(/[^0-9]/g, ""))}
-                          onFocus={(e) => {
-                            e.target.select();
-                            keepInView(e.target);
-                            startTyping(row, i, "reps");
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key !== "Enter") return;
-                            e.preventDefault();
-                            // Next set's weight, or close the keyboard after the last set.
-                            const next = document.getElementById(`w-${row.id}-${i + 1}`);
-                            if (next) next.focus();
-                            else e.currentTarget.blur();
-                          }}
-                          className="h-full w-full min-w-0 bg-transparent px-2 text-center font-display text-lg tabular-nums placeholder:text-[13px] placeholder:text-muted/70 focus:outline-none"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => tickSet(row, i)}
-                        aria-pressed={s.done}
-                        aria-label={`${s.done ? "Mark not done" : "Mark done"}: ${row.name} set ${i + 1}`}
+                    <button
+                      type="button"
+                      onClick={() => toggleOpen(row.id)}
+                      aria-expanded={isOpen}
+                      aria-controls={`sets-${row.id}`}
+                      className="min-w-0 text-left"
+                    >
+                      <span
                         className={cn(
-                          "grid size-11 shrink-0 place-items-center rounded-[3px] border-[1.5px] transition-colors active:scale-95",
-                          s.done ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:border-accent hover:text-accent",
+                          "flex flex-wrap items-center gap-2 text-base font-semibold wrap-anywhere",
+                          complete && "text-muted line-through decoration-muted/50",
                         )}
                       >
-                        <CheckIcon size={18} />
-                      </button>
-                    </div>
-                  ))}
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {/* One tap to start every set left at your best (PR) weight. */}
-                    {row.bestKg !== null && row.bestKg > 0 && row.sets.some((s) => !s.done && parseWeight(s.weight) !== row.bestKg) && (
-                      <Button variant="ghost" onClick={() => fillBest(row)} className="min-h-11 px-3 text-[13px]">
-                        Use best · {formatKg(row.bestKg)} kg
-                      </Button>
-                    )}
-                    <Button variant="ghost" onClick={() => addSet(row)} disabled={row.sets.length >= MAX_SETS} className="min-h-11 px-3 text-[13px]">
-                      <PlusIcon size={14} /> Add set
-                    </Button>
-                    <Button variant="ghost" onClick={() => removeSet(row)} disabled={row.sets.length <= 1} className="min-h-11 px-3 text-[13px]">
-                      <MinusIcon size={14} /> Remove last
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                        {row.name}
+                        {row.isNewPr && <Chip tone="accent">New PR</Chip>}
+                      </span>
+                      <span className="mt-0.5 block text-[13px] text-muted">
+                        {row.target}
+                        {/* 0 kg is bodyweight (or a blank that was saved), not a number worth showing */}
+                        {row.lastKg !== null && row.lastKg > 0 && <> · Last {formatKg(row.lastKg)} kg</>}
+                        {row.bestKg !== null && row.bestKg > 0 && <> · Best {formatKg(row.bestKg)} kg</>}
+                      </span>
+                      {!isOpen && <span className="mt-0.5 block truncate font-mono text-[12px] text-muted/80">{summary(row.sets)}</span>}
+                    </button>
 
-      <p className="mt-4 text-[13px] text-muted">
-        {past
-          ? "Tap an exercise to fix its sets, weights and ticks. Changes save automatically and update your streak and records."
-          : "Tap an exercise to log each set, or the circle to tick them all. Everything saves automatically."}
-      </p>
+                    <button
+                      type="button"
+                      onClick={() => toggleOpen(row.id)}
+                      aria-label={`${isOpen ? "Hide" : "Show"} sets for ${row.name}`}
+                      className="flex h-11 items-center gap-1.5 pl-2 text-[13px] text-muted hover:text-text"
+                    >
+                      <span className="tabular-nums">
+                        <span className={cn("font-semibold", setsDone > 0 && "text-text")}>{setsDone}</span>/{row.sets.length}
+                      </span>
+                      <ChevronRightIcon size={16} className={cn("transition-transform", isOpen && "rotate-90")} />
+                    </button>
+                  </div>
+
+                  {isOpen && (
+                    <div id={`sets-${row.id}`} className="mt-3 flex flex-col gap-2 sm:ml-[58px]">
+                      {row.sets.map((s, i) => (
+                        <div key={i} className={cn("flex items-center gap-1 min-[360px]:gap-1.5 sm:gap-2", s.done && "opacity-70")}>
+                          <span className="w-5 shrink-0 text-center font-mono text-[12px] text-muted sm:w-11 sm:text-left">
+                            <span className="max-sm:sr-only">Set </span>
+                            {i + 1}
+                          </span>
+                          <div className="flex h-11 min-w-0 flex-1 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent sm:max-w-64">
+                            <button
+                              type="button"
+                              onClick={() => stepWeight(row, i, -STEP_KG)}
+                              aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg less`}
+                              className="grid h-full w-10 shrink-0 place-items-center rounded-l-[3px] border-r border-line bg-text/4 text-text transition-colors min-[360px]:w-11 active:bg-accent/20 active:text-accent"
+                            >
+                              <MinusIcon size={18} />
+                            </button>
+                            <label className="flex h-full min-w-0 flex-1 items-center">
+                              <span className="sr-only">
+                                {row.name} set {i + 1} weight in kilograms
+                              </span>
+                              <input
+                                id={`w-${row.id}-${i}`}
+                                type="text"
+                                inputMode="decimal"
+                                enterKeyHint="next"
+                                autoComplete="off"
+                                value={s.weight}
+                                placeholder="–"
+                                onChange={(e) => typeSet(row, i, "weight", e.target.value)}
+                                onFocus={(e) => {
+                                  e.target.select();
+                                  keepInView(e.target);
+                                  startTyping(row, i, "weight");
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key !== "Enter") return;
+                                  e.preventDefault();
+                                  document.getElementById(`r-${row.id}-${i}`)?.focus();
+                                }}
+                                className="h-full w-full min-w-0 bg-transparent px-1 text-right font-display text-base tabular-nums min-[360px]:text-lg [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
+                              />
+                              <span className="pr-1.5 font-mono text-xs text-muted max-[359px]:hidden">kg</span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => stepWeight(row, i, STEP_KG)}
+                              aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg more`}
+                              className="grid h-full w-10 shrink-0 place-items-center rounded-r-[3px] border-l border-line bg-text/4 text-text transition-colors min-[360px]:w-11 active:bg-accent/20 active:text-accent"
+                            >
+                              <PlusIcon size={18} />
+                            </button>
+                          </div>
+                          <span className="text-muted max-sm:hidden" aria-hidden="true">
+                            ×
+                          </span>
+                          <label className="flex h-11 w-[52px] shrink-0 items-center rounded-[3px] min-[360px]:w-[60px] sm:w-[68px] border border-line-strong bg-bg/60 focus-within:border-accent">
+                            <span className="sr-only">
+                              {row.name} set {i + 1} reps
+                            </span>
+                            <input
+                              id={`r-${row.id}-${i}`}
+                              type="text"
+                              inputMode="numeric"
+                              enterKeyHint={i < row.sets.length - 1 ? "next" : "done"}
+                              autoComplete="off"
+                              value={s.reps}
+                              placeholder={row.repMin === row.repMax ? String(row.repMax) : `${row.repMin}–${row.repMax}`}
+                              onChange={(e) => typeSet(row, i, "reps", e.target.value.replace(/[^0-9]/g, ""))}
+                              onFocus={(e) => {
+                                e.target.select();
+                                keepInView(e.target);
+                                startTyping(row, i, "reps");
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key !== "Enter") return;
+                                e.preventDefault();
+                                // Next set's weight, or close the keyboard after the last set.
+                                const next = document.getElementById(`w-${row.id}-${i + 1}`);
+                                if (next) next.focus();
+                                else e.currentTarget.blur();
+                              }}
+                              className="h-full w-full min-w-0 bg-transparent px-2 text-center font-display text-lg tabular-nums placeholder:text-[13px] placeholder:text-muted/70 focus:outline-none"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => tickSet(row, i)}
+                            aria-pressed={s.done}
+                            aria-label={`${s.done ? "Mark not done" : "Mark done"}: ${row.name} set ${i + 1}`}
+                            className={cn(
+                              "grid size-11 shrink-0 place-items-center rounded-[3px] border-[1.5px] transition-colors active:scale-95",
+                              s.done ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:border-accent hover:text-accent",
+                            )}
+                          >
+                            <CheckIcon size={18} />
+                          </button>
+                        </div>
+                      ))}
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {/* One tap to start every set left at your best (PR) weight. */}
+                        {row.bestKg !== null && row.bestKg > 0 && row.sets.some((s) => !s.done && parseWeight(s.weight) !== row.bestKg) && (
+                          <Button variant="ghost" onClick={() => fillBest(row)} className="min-h-11 px-3 text-[13px]">
+                            Use best · {formatKg(row.bestKg)} kg
+                          </Button>
+                        )}
+                        <Button variant="ghost" onClick={() => addSet(row)} disabled={row.sets.length >= MAX_SETS} className="min-h-11 px-3 text-[13px]">
+                          <PlusIcon size={14} /> Add set
+                        </Button>
+                        <Button variant="ghost" onClick={() => removeSet(row)} disabled={row.sets.length <= 1} className="min-h-11 px-3 text-[13px]">
+                          <MinusIcon size={14} /> Remove last
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+
+          <p className="mt-4 text-[13px] text-muted">
+            {past
+              ? "Tap an exercise to fix its sets, weights and ticks. Changes save automatically and update your streak and records."
+              : "Tap an exercise to log each set, or the circle to tick them all. Everything saves automatically."}
+          </p>
+        </>
+      )}
 
       {/* Once a set is ticked, the bar stays in reach at the bottom of the screen
           (above the tab bar on phones) until the workout is finished. It steps
@@ -620,10 +634,42 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
 function summary(sets: SetRow[]): string {
   return sets
     .map((s) => {
-      const w = s.weight.trim() === "" ? "–" : s.weight.trim();
-      return s.reps.trim() ? `${w}×${s.reps.trim()}` : `${w} kg`;
+      const raw = s.weight.trim();
+      const reps = s.reps.trim();
+      // 0 kg is bodyweight: "BW × 20", not "0×20".
+      if (parseWeight(raw) === 0) return reps ? `BW×${reps}` : "BW";
+      const w = raw === "" ? "–" : raw;
+      return reps ? `${w}×${reps}` : `${w} kg`;
     })
     .join(" · ");
+}
+
+/** A finished workout at a glance: exercises, sets, records — and the full list a tap away. */
+function FinishedSummary({ rows, onShow }: { rows: TodayExercise[]; onShow: () => void }) {
+  const sets = rows.reduce((n, r) => n + r.sets.filter((s) => s.done).length, 0);
+  const prs = rows.filter((r) => r.isNewPr);
+  return (
+    <div className="mt-5 flex flex-col gap-4 border-t border-line pt-4">
+      <dl className="grid grid-cols-3 gap-3">
+        <Stat label="Exercises" value={`${rows.filter((r) => allDone(r.sets)).length}/${rows.length}`} />
+        <Stat label="Sets" value={String(sets)} />
+        <Stat label="New PRs" value={String(prs.length)} accent={prs.length > 0} />
+      </dl>
+      {prs.length > 0 && <p className="text-sm text-muted">{prs.map((r) => r.name).join(", ")}</p>}
+      <Button variant="ghost" onClick={onShow} className="self-start">
+        Show exercises
+      </Button>
+    </div>
+  );
+}
+
+function Stat({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) {
+  return (
+    <div>
+      <dt className="label">{label}</dt>
+      <dd className={cn("mt-1 font-display text-2xl tabular-nums", accent && "text-accent")}>{value}</dd>
+    </div>
+  );
 }
 
 /** "Rest 1:24" with a draining bar, +30 s and Skip. Counts from a fixed end time, so it stays right after the phone sleeps. */

@@ -23,14 +23,20 @@ export function BodyWeightCard({ stats, today }: { stats: BodyWeightStats; today
         <p className="mb-4 flex items-baseline gap-3">
           <span className="font-display text-[44px] leading-none tabular-nums">{formatKg(latest.weightKg)}</span>
           <span className="text-muted">kg</span>
-          <span className="ml-auto text-sm">
-            <WeightChange value={stats.change7} /> <span className="text-muted">· 7 days</span>
+          <span className="ml-auto text-right text-sm">
+            {stats.change7 === null ? (
+              <span className="text-muted">Change shows after a week</span>
+            ) : (
+              <>
+                <WeightChange value={stats.change7} /> <span className="text-muted">this week</span>
+              </>
+            )}
           </span>
         </p>
       ) : (
         <p className="mb-4 text-sm text-muted">Log your weight to see how it changes over time.</p>
       )}
-      <BodyWeightForm compact today={today} latestKg={latest?.weightKg ?? null} />
+      <BodyWeightForm compact today={today} latestKg={latest?.weightKg ?? null} loggedToday={latest?.date === today} />
     </Card>
   );
 }
