@@ -36,6 +36,7 @@ function revalidateStats() {
   revalidatePath("/");
   revalidatePath("/streak");
   revalidatePath("/progress");
+  revalidatePath("/day/[date]", "page");
 }
 
 export async function finishWorkout(input: { date: string; title: string | null }): Promise<ActionResult> {

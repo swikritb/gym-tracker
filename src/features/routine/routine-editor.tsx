@@ -34,6 +34,8 @@ type Props = {
 export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Props) {
   const [selected, setSelected] = useState<Weekday>(todayWeekday);
   const [sheet, setSheet] = useState<SheetState>(null);
+  // Phones: rows show just the name and ✕; "Reorder" swaps ✕ for ↑ ↓ so names get the room.
+  const [reorder, setReorder] = useState(false);
   const closeSheet = useCallback(() => setSheet(null), []);
   const { toast, show, dismiss } = useToast();
 
@@ -57,6 +59,8 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
   }
   const day = routine[selected]!;
   const isRest = day.items.length === 0;
+  // Only meaningful with 2+ exercises; never strands a day without its ✕ buttons.
+  const reordering = reorder && day.items.length > 1;
   const onDay = day.items.map((i) => i.exercise.id);
 
   return (
@@ -73,7 +77,10 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
               type="button"
               aria-selected={active}
               aria-controls="day-panel"
-              onClick={() => setSelected(d.weekday)}
+              onClick={() => {
+                setSelected(d.weekday);
+                setReorder(false);
+              }}
               className={cn(
                 "relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-[3px] border px-0.5 transition-colors",
                 active ? "border-accent bg-accent/10" : "border-line bg-surface-solid/50 hover:border-line-strong",
@@ -98,6 +105,19 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
               {isRest ? "Rest day — add an exercise to make it a workout day." : `${day.items.length} ${day.items.length === 1 ? "exercise" : "exercises"}`}
             </p>
           </div>
+          {day.items.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setReorder((r) => !r)}
+              aria-pressed={reordering}
+              className={cn(
+                "inline-flex min-h-11 items-center rounded-[3px] border px-3.5 text-[13px] font-semibold transition-[color,background-color,transform] active:scale-95 sm:hidden",
+                reordering ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted",
+              )}
+            >
+              {reordering ? "Done" : "Reorder"}
+            </button>
+          )}
         </div>
 
         {!isRest && <DayTitleForm key={selected} weekday={selected} title={day.title} />}
@@ -117,6 +137,7 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
                 imageUrl={item.exercise.imagePath ? imageUrls[item.exercise.imagePath] : undefined}
                 isFirst={index === 0}
                 isLast={index === day.items.length - 1}
+                reorder={reordering}
                 onEdit={() => setSheet({ mode: "edit", exercise: item.exercise })}
                 onRemoved={() => removed(selected, item.exercise, index)}
               />
@@ -172,6 +193,7 @@ function RoutineRow({
   imageUrl,
   isFirst,
   isLast,
+  reorder,
   onEdit,
   onRemoved,
 }: {
@@ -180,6 +202,7 @@ function RoutineRow({
   imageUrl?: string;
   isFirst: boolean;
   isLast: boolean;
+  reorder: boolean;
   onEdit: () => void;
   onRemoved: () => void;
 }) {
@@ -195,26 +218,38 @@ function RoutineRow({
     <li className={cn("border-b border-line py-3 transition-opacity", pending && "opacity-50")}>
       <div className="flex items-center gap-3">
         {imageUrl ? <Photo src={imageUrl} size={48} /> : null}
-        <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left">
-          <span className="block truncate font-semibold">{exercise.name}</span>
+        <button type="button" onClick={onEdit} className="min-h-11 min-w-0 flex-1 text-left">
+          <span className="block font-semibold wrap-anywhere">{exercise.name}</span>
           <span className="block truncate text-[13px] text-muted">
             {formatTarget(exercise.targetSets, exercise.repMin, exercise.repMax)}
             {exercise.notes ? ` · ${exercise.notes}` : ""}
           </span>
         </button>
         <div className="flex shrink-0 items-center">
-          <IconButton aria-label={`Move ${exercise.name} up`} disabled={isFirst || pending} onClick={() => run(() => moveItem(itemId, "up"))}>
+          <IconButton
+            aria-label={`Move ${exercise.name} up`}
+            disabled={isFirst || pending}
+            onClick={() => run(() => moveItem(itemId, "up"))}
+            className={cn(!reorder && "max-sm:hidden")}
+          >
             <ArrowUpIcon size={18} />
           </IconButton>
-          <IconButton aria-label={`Move ${exercise.name} down`} disabled={isLast || pending} onClick={() => run(() => moveItem(itemId, "down"))}>
+          <IconButton
+            aria-label={`Move ${exercise.name} down`}
+            disabled={isLast || pending}
+            onClick={() => run(() => moveItem(itemId, "down"))}
+            className={cn(!reorder && "max-sm:hidden")}
+          >
             <ArrowDownIcon size={18} />
           </IconButton>
-          <IconButton aria-label={`Edit ${exercise.name}`} onClick={onEdit}>
+          {/* Tapping the name edits too; phones skip this button to give the name room. */}
+          <IconButton aria-label={`Edit ${exercise.name}`} onClick={onEdit} className="max-sm:hidden">
             <PencilIcon size={18} />
           </IconButton>
           <IconButton
             aria-label={`Remove ${exercise.name} from this day`}
             disabled={pending}
+            className={cn(reorder && "max-sm:hidden")}
             onClick={() =>
               run(async () => {
                 const res = await removeFromDay(itemId);
@@ -239,7 +274,7 @@ function DayTitleForm({ weekday, title }: { weekday: Weekday; title: string | nu
   const dirty = value.trim() !== (title ?? "");
 
   return (
-    <form action={action} className="mb-3 flex gap-2">
+    <form action={action} className="mb-3 flex flex-wrap gap-2">
       <input type="hidden" name="weekday" value={weekday} />
       <label htmlFor="day-title" className="sr-only">
         Day name
@@ -255,14 +290,18 @@ function DayTitleForm({ weekday, title }: { weekday: Weekday; title: string | nu
         autoCorrect="off"
         spellCheck={false}
         enterKeyHint="done"
-        className={inputClass}
+        className={cn(inputClass, "min-w-0 flex-1")}
       />
       {dirty && (
         <Button type="submit" variant="ghost" disabled={pending} className="shrink-0">
           {pending ? "…" : "Save"}
         </Button>
       )}
-      {!state.ok && state.message && <FormMessage ok={false} message={state.message} />}
+      {!state.ok && state.message && (
+        <div className="basis-full">
+          <FormMessage ok={false} message={state.message} />
+        </div>
+      )}
     </form>
   );
 }
@@ -278,7 +317,10 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
 
   const already = new Set(onDay);
   const q = query.trim().toLowerCase();
-  const shown = q ? library.filter((e) => e.name.toLowerCase().includes(q)) : library;
+  // Ones already on the day go last: they can't be picked.
+  const shown = (q ? library.filter((e) => e.name.toLowerCase().includes(q)) : library)
+    .slice()
+    .sort((a, b) => Number(already.has(a.id)) - Number(already.has(b.id)));
   const addable = library.filter((e) => !already.has(e.id)).length;
   const toggle = (id: string) => setPicked((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
 
@@ -292,17 +334,20 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
         <input key={id} type="hidden" name="exerciseId" value={id} />
       ))}
       {library.length > 8 && (
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search your exercises"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="search"
-          aria-label="Search your exercises"
-          className={inputClass}
-        />
+        // Stays just under the sheet's title while the list scrolls.
+        <div className="sticky top-(--sheet-head) z-10 -mx-5 -mt-4 bg-surface-solid px-5 pt-4 pb-1">
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search your exercises"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="search"
+            aria-label="Search your exercises"
+            className={inputClass}
+          />
+        </div>
       )}
       <fieldset className="flex flex-col gap-1.5">
         <legend className="label mb-2">Pick one or more</legend>
@@ -334,9 +379,12 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
         {shown.length === 0 && <p className="py-3 text-center text-sm text-muted">No exercises match “{query}”.</p>}
       </fieldset>
       <FormMessage ok={state.ok} message={state.ok ? undefined : state.message} />
-      <Button type="submit" disabled={pending || picked.length === 0} className="sticky bottom-0">
-        {pending ? "Adding…" : picked.length === 0 ? "Pick exercises to add" : `Add ${picked.length} ${picked.length === 1 ? "exercise" : "exercises"}`}
-      </Button>
+      {/* Solid footer pinned to the bottom of the sheet, so the list never shows through the (dimmed) button. */}
+      <div className="sticky bottom-0 z-10 -mx-5 -mb-[calc(1.25rem+env(safe-area-inset-bottom))] border-t border-line bg-surface-solid px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <Button type="submit" disabled={pending || picked.length === 0} className="w-full">
+          {pending ? "Adding…" : picked.length === 0 ? "Pick exercises to add" : `Add ${picked.length} ${picked.length === 1 ? "exercise" : "exercises"}`}
+        </Button>
+      </div>
     </form>
   );
 }

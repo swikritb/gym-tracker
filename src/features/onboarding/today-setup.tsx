@@ -74,7 +74,10 @@ export function TodaySetup({ firstName, weekday }: { firstName: string | null; w
             Pick your exercises. They’ll be saved as your {WEEKDAY_LONG[weekday]} workout — set up other days any time in Routine.
           </p>
         </div>
-        <Link href="/routine" className="shrink-0 pt-1 text-[13px] text-muted underline-offset-4 hover:text-accent hover:underline">
+        <Link
+          href="/routine"
+          className="-my-2.5 inline-flex min-h-11 items-center shrink-0 text-[13px] text-muted underline-offset-4 hover:text-accent hover:underline"
+        >
           Skip
         </Link>
       </div>

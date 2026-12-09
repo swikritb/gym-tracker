@@ -10,7 +10,11 @@ import { formatKg } from "@/lib/format";
 import { deleteBodyWeight } from "./actions";
 import { callAction, OFFLINE_MESSAGE } from "@/lib/network";
 
-/** Newest-first list of entries. To edit one, log the same date again. */
+/** Fired when an entry is tapped; the body-weight form loads it for editing. */
+export const EDIT_WEIGHT_EVENT = "repslift:edit-weight";
+export type EditWeightDetail = { date: string; weightKg: number };
+
+/** Newest-first list of entries. Tap one to edit it in the form above. */
 export function EntryList({ entries }: { entries: BodyWeightEntry[] }) {
   return (
     <ul className="border-t border-line">
@@ -25,9 +29,16 @@ function Row({ entry }: { entry: BodyWeightEntry }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
   return (
-    <li className={cn("flex items-center gap-3 border-b border-line py-2.5 transition-opacity", pending && "opacity-50")}>
-      <span className="flex-1 text-sm">{formatLong(entry.date)}</span>
-      <span className="font-semibold tabular-nums">{formatKg(entry.weightKg)} kg</span>
+    <li className={cn("flex flex-wrap items-center gap-x-3 border-b border-line py-1 transition-opacity", pending && "opacity-50")}>
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new CustomEvent<EditWeightDetail>(EDIT_WEIGHT_EVENT, { detail: { date: entry.date, weightKg: entry.weightKg } }))}
+        aria-label={`Edit the entry for ${formatLong(entry.date)}`}
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left transition-colors hover:text-accent active:text-accent"
+      >
+        <span className="min-w-0 flex-1 text-sm">{formatLong(entry.date)}</span>
+        <span className="font-semibold tabular-nums">{formatKg(entry.weightKg)} kg</span>
+      </button>
       <IconButton
         aria-label={`Delete the entry for ${formatLong(entry.date)}`}
         disabled={pending}
@@ -40,7 +51,7 @@ function Row({ entry }: { entry: BodyWeightEntry }) {
       >
         <TrashIcon size={18} />
       </IconButton>
-      {error && <span className="text-[13px] text-danger">{error}</span>}
+      {error && <span className="basis-full pb-2 text-[13px] text-danger">{error}</span>}
     </li>
   );
 }

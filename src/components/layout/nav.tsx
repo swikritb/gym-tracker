@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ComponentType } from "react";
+import { Suspense, type ComponentType } from "react";
 import { BarbellIcon, CalendarIcon, ChartIcon, FlameIcon, HomeIcon, ScaleIcon, UserIcon } from "@/components/icons";
 import { cn } from "@/components/ui/cn";
 
@@ -19,14 +19,42 @@ const ITEMS: NavItem[] = [
 ];
 const MOBILE_ITEMS = ITEMS.filter((i) => !i.desktopOnly);
 
-function useIsActive() {
+type IsActive = (href: string) => boolean;
+const NONE: IsActive = () => false;
+
+function useIsActive(): IsActive {
   const pathname = usePathname();
   return (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
 }
 
+// Pages with a date in the URL (/day/…) aren't known at build time, so the path
+// is only read inside Suspense; until then the bars show with no tab marked.
+function ActiveRail() {
+  return <Rail isActive={useIsActive()} />;
+}
+function ActiveBottomNav() {
+  return <Bottom isActive={useIsActive()} />;
+}
+
 /** Desktop: vertical rail on the left. */
 export function SideRail() {
-  const isActive = useIsActive();
+  return (
+    <Suspense fallback={<Rail isActive={NONE} />}>
+      <ActiveRail />
+    </Suspense>
+  );
+}
+
+/** Mobile: thumb-reachable tab bar, respects the iPhone home indicator. */
+export function BottomNav() {
+  return (
+    <Suspense fallback={<Bottom isActive={NONE} />}>
+      <ActiveBottomNav />
+    </Suspense>
+  );
+}
+
+function Rail({ isActive }: { isActive: IsActive }) {
   return (
     <aside
       aria-label="Primary"
@@ -59,9 +87,7 @@ export function SideRail() {
   );
 }
 
-/** Mobile: thumb-reachable tab bar, respects the iPhone home indicator. */
-export function BottomNav() {
-  const isActive = useIsActive();
+function Bottom({ isActive }: { isActive: IsActive }) {
   return (
     <nav
       aria-label="Primary"

@@ -9,6 +9,7 @@ import { Field, FormMessage, Input } from "@/components/ui/field";
 import { initialFormState } from "@/lib/action-state";
 import { guardForm } from "@/lib/network";
 import { logBodyWeight } from "./actions";
+import { EDIT_WEIGHT_EVENT, type EditWeightDetail } from "./entry-list";
 
 // A lost connection shows a message instead of the error page.
 const guardedLogBodyWeight = guardForm(logBodyWeight);
@@ -34,6 +35,21 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
   useEffect(() => {
     if (state.ok && state.message) buzz();
   }, [state]);
+
+  // A history entry was tapped: load it here to change it.
+  useEffect(() => {
+    if (compact) return;
+    const onEdit = (e: Event) => {
+      const { date: d, weightKg } = (e as CustomEvent<EditWeightDetail>).detail;
+      setDate(d);
+      setWeight(String(weightKg));
+      const input = document.getElementById("bw-weight") as HTMLInputElement | null;
+      input?.scrollIntoView({ block: "center", behavior: "smooth" });
+      input?.focus({ preventScroll: true });
+    };
+    window.addEventListener(EDIT_WEIGHT_EVENT, onEdit);
+    return () => window.removeEventListener(EDIT_WEIGHT_EVENT, onEdit);
+  }, [compact]);
 
   if (compact) {
     return (
@@ -93,7 +109,7 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
               onClick={() => setDate(d.value)}
               aria-pressed={date === d.value}
               className={cn(
-                "h-9 rounded-[2px] border px-3 text-[13px] transition-[color,background-color,transform] duration-150 active:scale-95",
+                "h-10 rounded-[2px] border px-3.5 text-[13px] transition-[color,background-color,transform] duration-150 active:scale-95",
                 date === d.value ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:text-text",
               )}
             >

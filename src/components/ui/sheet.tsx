@@ -21,6 +21,16 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   const [keyboard, setKeyboard] = useState(0);
   const [drag, setDrag] = useState(0);
   const dragStart = useRef<number | null>(null);
+  // Header height, as --sheet-head, so content can stick just below it (e.g. a search box).
+  const headRef = useRef<HTMLDivElement>(null);
+  const [head, setHead] = useState(0);
+  useEffect(() => {
+    const el = headRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setHead(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -80,6 +90,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
       }}
       aria-label={title}
       style={{
+        ["--sheet-head" as string]: `${head}px`,
         marginBottom: keyboard || undefined,
         maxHeight: keyboard ? `calc(100dvh - ${keyboard}px - 1rem)` : undefined,
         transform: drag ? `translateY(${drag}px)` : undefined,
@@ -88,6 +99,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
       className="m-0 mt-auto max-h-[92dvh] max-sm:animate-sheet backdrop:animate-fade w-full max-w-none overflow-y-auto overscroll-contain rounded-t-xl border border-line-strong bg-surface-solid p-0 text-text backdrop:bg-black/75 sm:backdrop:backdrop-blur-sm sm:m-auto sm:max-w-lg sm:rounded"
     >
       <div
+        ref={headRef}
         className="sticky top-0 z-10 touch-none border-b border-line bg-surface-solid sm:touch-auto"
         onPointerDown={onDragStart}
         onPointerMove={onDragMove}

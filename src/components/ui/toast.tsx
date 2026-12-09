@@ -47,7 +47,8 @@ export function Toast({ toast, onDismiss, raised = false }: { toast: ToastMessag
     <div
       aria-live="polite"
       className={cn(
-        "pointer-events-none fixed inset-x-4 z-40 flex justify-center md:inset-x-auto md:right-7 md:bottom-7",
+        // While the keyboard is up (it covers the bottom on iPhone), toasts drop from the top.
+        "pointer-events-none fixed inset-x-4 z-40 flex justify-center keyboard:top-[calc(env(safe-area-inset-top)+0.75rem)] keyboard:bottom-auto md:inset-x-auto md:right-7 md:bottom-7",
         raised ? "bottom-[calc(9.5rem+env(safe-area-inset-bottom))]" : "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]",
       )}
     >

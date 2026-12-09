@@ -108,7 +108,7 @@ async function Streak({ searchParams }: { searchParams: PageProps<"/streak">["se
           )}
         </div>
 
-        <div className="grid grid-cols-7 gap-1.5 sm:gap-2" role="grid" aria-label={formatMonth(month)}>
+        <div className="grid grid-cols-7 gap-1 max-sm:-mx-2 sm:gap-2" role="grid" aria-label={formatMonth(month)}>
           {WEEKDAY_SHORT.map((d) => (
             <div key={d} className="label pb-1 text-center" role="columnheader">
               {d.charAt(0)}
@@ -118,21 +118,30 @@ async function Streak({ searchParams }: { searchParams: PageProps<"/streak">["se
           {Array.from({ length: lead }, (_, i) => (
             <div key={`lead-${i}`} />
           ))}
-          {days.map((d) => (
-            <div
-              key={d.date}
-              role="gridcell"
-              aria-label={`${d.date}: ${d.status}`}
-              className={cn(
-                "flex aspect-square items-start justify-end rounded-[3px] p-1.5 font-mono text-[11px]",
-                STATUS_CELL[d.status],
-                d.status === "trained" ? "text-on-accent" : "text-muted",
-                d.date === today && "ring-1 ring-text ring-offset-2 ring-offset-bg",
-              )}
-            >
-              {dayOfMonth(d.date)}
-            </div>
-          ))}
+          {days.map((d) => {
+            const cell = cn(
+              "flex aspect-square items-start justify-end rounded-[3px] p-1.5 font-mono text-[11px]",
+              STATUS_CELL[d.status],
+              d.status === "trained" ? "text-on-accent" : "text-muted",
+              d.date === today && "ring-1 ring-text ring-offset-2 ring-offset-bg",
+            );
+            // Past days and today open for editing; the future can't be logged.
+            return d.date > today ? (
+              <div key={d.date} role="gridcell" aria-label={`${d.date}: ${d.status}`} className={cell}>
+                {dayOfMonth(d.date)}
+              </div>
+            ) : (
+              <div key={d.date} role="gridcell">
+                <Link
+                  href={d.date === today ? "/" : `/day/${d.date}`}
+                  aria-label={`${d.date}: ${d.status}. Edit`}
+                  className={cn(cell, "h-full transition-transform hover:ring-1 hover:ring-accent active:scale-90")}
+                >
+                  {dayOfMonth(d.date)}
+                </Link>
+              </div>
+            );
+          })}
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <StreakLegend />
@@ -140,6 +149,7 @@ async function Streak({ searchParams }: { searchParams: PageProps<"/streak">["se
             {trainedInMonth} trained · {missedInMonth} missed
           </span>
         </div>
+        <p className="mt-3 text-[13px] text-muted">Tap a day to see or fix what you logged.</p>
       </Card>
     </div>
   );

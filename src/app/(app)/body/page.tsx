@@ -69,7 +69,7 @@ async function Body() {
             <h2 id="bw-history-h" className="mb-3 text-lg font-semibold">
               History
             </h2>
-            <p className="mb-3 text-[13px] text-muted">To fix an entry, log that date again.</p>
+            <p className="mb-3 text-[13px] text-muted">Tap an entry to change it.</p>
             <EntryList entries={entries.slice(-30).reverse()} />
           </Card>
         </>

@@ -136,6 +136,20 @@ export type Database = {
           },
         ];
       };
+      exercise_sets: {
+        Row: { id: string; user_id: string; log_id: string; set_no: number; weight_kg: number; reps: number | null; done: boolean };
+        Insert: { id?: string; user_id?: string; log_id: string; set_no: number; weight_kg: number; reps?: number | null; done?: boolean };
+        Update: { id?: string; user_id?: string; log_id?: string; set_no?: number; weight_kg?: number; reps?: number | null; done?: boolean };
+        Relationships: [
+          {
+            foreignKeyName: "exercise_sets_log_fk";
+            columns: ["log_id", "user_id"];
+            isOneToOne: false;
+            referencedRelation: "exercise_logs";
+            referencedColumns: ["id", "user_id"];
+          },
+        ];
+      };
     };
     Views: {
       lift_points: {

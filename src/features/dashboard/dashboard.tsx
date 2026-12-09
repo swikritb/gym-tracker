@@ -26,7 +26,7 @@ export async function Dashboard() {
     <>
       <header className="mb-4 animate-rise md:mb-8">
         <p className="label mb-2 md:mb-3">{formatLong(data.today)}</p>
-        <h1 className="font-display text-[clamp(30px,8vw,58px)]">{data.isRestDay ? "Rest day." : <>{data.todayTitle} day.</>}</h1>
+        <h1 className="font-display text-[clamp(30px,8vw,58px)] wrap-break-word">{data.isRestDay ? "Rest day." : <>{data.todayTitle} day.</>}</h1>
         <p className="mt-1.5 text-sm text-muted md:mt-2.5 md:text-[15px]">
           {greeting(data.profile.timezone)}
           {name ? `, ${name}` : ""}.
@@ -92,7 +92,7 @@ function SetupRoutine() {
         <Link href="/welcome" className={buttonClass("accent")}>
           Pick today’s exercises
         </Link>
-        <Link href="/routine" className="text-[13px] text-muted underline-offset-4 hover:text-accent hover:underline">
+        <Link href="/routine" className="inline-flex min-h-11 items-center text-[13px] text-muted underline-offset-4 hover:text-accent hover:underline">
           or plan the whole week
         </Link>
       </div>

@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { cn } from "@/components/ui/cn";
 import { formatKg } from "@/lib/format";
 
 /** `detail` is extra text for the tooltip, e.g. "× 8 reps". */
 export type ChartPoint = { label: string; value: number; detail?: string };
 
-const W = 640;
-const H = 212;
-const TOP = 16;
-const BOTTOM = 196;
+const TOP = 12;
 const PAD_X = 12;
+/** Chart height for a given width: never squashed on phones, never huge on desktop. */
+const heightFor = (w: number) => Math.round(Math.min(240, Math.max(160, w * 0.33)));
 
 /**
  * Lightweight responsive SVG line chart (no chart library needed for one series).
@@ -19,6 +19,21 @@ const PAD_X = 12;
  */
 export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint[]; highlight: number; ariaLabel: string }) {
   const [active, setActive] = useState<number | null>(null);
+  // Drawn at its real pixel width (measured), so the height stays fixed and dots stay round.
+  // A callback ref, so it's measured whenever the plot appears (also after starting empty).
+  const [plot, setPlot] = useState<HTMLDivElement | null>(null);
+  const [measured, setMeasured] = useState<number | null>(null);
+  useEffect(() => {
+    if (!plot) return;
+    const ro = new ResizeObserver(([entry]) => {
+      if (entry) setMeasured(Math.max(120, Math.round(entry.contentRect.width)));
+    });
+    ro.observe(plot);
+    return () => ro.disconnect();
+  }, [plot]);
+  const W = measured ?? 640;
+  const H = heightFor(W);
+  const BOTTOM = H - 12;
   if (points.length === 0) return null;
   const values = points.map((p) => p.value);
   const lo = Math.max(0, Math.floor((Math.min(...values) - 2.5) / 5) * 5);
@@ -30,6 +45,7 @@ export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint
   const area = `${line} L${x(points.length - 1).toFixed(1)} ${BOTTOM} L${x(0).toFixed(1)} ${BOTTOM} Z`;
   const step = (hi - lo) / 3;
   const ticks = [hi, hi - step, lo + step, lo];
+  const gridY = [0, 1, 2, 3].map((k) => TOP + (k * (BOTTOM - TOP)) / 3);
   const hx = x(highlight).toFixed(1);
   const hy = y(points[highlight]?.value ?? 0).toFixed(1);
   const xLabels = pickLabels(points);
@@ -51,12 +67,20 @@ export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint
 
   return (
     <div className="grid grid-cols-[34px_minmax(0,1fr)] gap-2">
-      <div className="flex flex-col justify-between pt-2.5 pb-7 text-right font-mono text-[10.5px] text-muted" aria-hidden="true">
+      {/* Each label sits on its gridline. */}
+      <div
+        className={cn("relative text-right font-mono text-[10.5px] text-muted transition-opacity", measured === null && "opacity-0")}
+        style={{ height: H }}
+        aria-hidden="true"
+      >
         {ticks.map((t, i) => (
-          <span key={i}>{formatKg(t)}</span>
+          <span key={i} className="absolute right-0 -translate-y-1/2 leading-none" style={{ top: gridY[i] }}>
+            {formatKg(t)}
+          </span>
         ))}
       </div>
       <div
+        ref={setPlot}
         className="relative touch-pan-y outline-none select-none focus-visible:ring-1 focus-visible:ring-accent/60"
         tabIndex={0}
         aria-label={`${ariaLabel}. Use the left and right arrow keys to read each point.`}
@@ -98,7 +122,7 @@ export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint
               <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
             </linearGradient>
           </defs>
-          {[TOP, 76, 136].map((gy) => (
+          {gridY.slice(0, 3).map((gy) => (
             <line key={gy} x1="0" x2={W} y1={gy} y2={gy} stroke="rgb(232 240 224 / 0.08)" strokeDasharray="2 4" />
           ))}
           <line x1="0" x2={W} y1={BOTTOM} y2={BOTTOM} stroke="rgb(232 240 224 / 0.08)" />

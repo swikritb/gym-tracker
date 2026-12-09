@@ -28,7 +28,7 @@ export function ProfileForm({ displayName, timezone, timezones }: { displayName:
         hint={
           <button
             type="button"
-            className="underline underline-offset-4 hover:text-accent"
+            className="-my-3 inline-block py-3 underline underline-offset-4 hover:text-accent"
             onClick={() => setTz(Intl.DateTimeFormat().resolvedOptions().timeZone)}
           >
             Use this device’s timezone

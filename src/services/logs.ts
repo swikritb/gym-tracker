@@ -136,3 +136,44 @@ export async function getLiftHistory(exerciseId: string): Promise<SessionPoint[]
   if (error) throw new Error(`Could not load workout history: ${error.message}`);
   return data.map((r) => ({ date: r.date, weightKg: Number(r.weight_kg), reps: r.reps, isPr: r.is_pr }));
 }
+
+export type DayLog = {
+  /** The day's workout title, if one was saved. */
+  title: string | null;
+  finished: boolean;
+  /** Logged exercises. `setList` is null for logs from before per-set logging. */
+  logs: {
+    exerciseId: string;
+    weightKg: number;
+    reps: number | null;
+    sets: number | null;
+    done: boolean;
+    setList: { weightKg: number; reps: number | null; done: boolean }[] | null;
+  }[];
+};
+
+/** Everything logged on one day, with each exercise's sets (for editing a past day). */
+export const getDayLog = cache(async (date: DateString): Promise<DayLog> => {
+  const { supabase } = await requireUser();
+  const { data, error } = await supabase
+    .from("workouts")
+    .select("title, completed_at, exercise_logs(exercise_id, weight_kg, reps, sets, done, exercise_sets(set_no, weight_kg, reps, done))")
+    .eq("workout_date", date)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load that day: ${error.message}`);
+  if (!data) return { title: null, finished: false, logs: [] };
+  return {
+    title: data.title,
+    finished: data.completed_at !== null,
+    logs: data.exercise_logs.map((l) => ({
+      exerciseId: l.exercise_id,
+      weightKg: Number(l.weight_kg),
+      reps: l.reps,
+      sets: l.sets,
+      done: l.done,
+      setList: l.exercise_sets.length
+        ? [...l.exercise_sets].sort((a, b) => a.set_no - b.set_no).map((s) => ({ weightKg: Number(s.weight_kg), reps: s.reps, done: s.done }))
+        : null,
+    })),
+  };
+});

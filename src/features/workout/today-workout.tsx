@@ -83,9 +83,11 @@ type Props = {
   initial: TodayExercise[];
   initiallyFinished: boolean;
   nextStreak: number;
+  /** Editing a past day: no rest timer, Finish bar, screen wake lock or new-day reload. */
+  past?: boolean;
 };
 
-export function TodayWorkout({ userId, date, timezone, title, initial, initiallyFinished, nextStreak }: Props) {
+export function TodayWorkout({ userId, date, timezone, title, initial, initiallyFinished, nextStreak, past = false }: Props) {
   const [rows, setRows] = useState(initial);
   const [finished, setFinished] = useState(initiallyFinished);
   const [finishing, setFinishing] = useState(false);
@@ -152,12 +154,13 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
   );
 
   // Keep the screen on between sets while there's a workout to log.
-  useWakeLock(!finished);
+  useWakeLock(!finished && !past);
 
   // An installed app can stay open past midnight. When it comes back into view
   // on a new day, reload the data; the dashboard remounts this component (keyed
   // by date), so yesterday's rows are never logged against today.
   useEffect(() => {
+    if (past) return;
     const check = () => {
       if (document.visibilityState === "visible" && todayIn(timezone) !== date) router.refresh();
     };
@@ -167,7 +170,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
       document.removeEventListener("visibilitychange", check);
       window.removeEventListener("focus", check);
     };
-  }, [date, timezone, router]);
+  }, [date, timezone, router, past]);
 
   const doneCount = rows.filter((r) => allDone(r.sets)).length;
   const nextId = rows.find((r) => !allDone(r.sets))?.id;
@@ -219,7 +222,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
   }
 
   function checkNewDay() {
-    if (todayIn(timezone) === date) return false;
+    if (past || todayIn(timezone) === date) return false;
     show({ title: "It's a new day", text: "Loading today's workout…" });
     router.refresh();
     return true;
@@ -241,7 +244,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
       setRest(null);
       return;
     }
-    setRest(newRest());
+    if (!past) setRest(newRest());
     if (!advance || !allDone(sets)) return;
     const at = rows.findIndex((r) => r.id === row.id);
     const next = [...rows.slice(at + 1), ...rows.slice(0, at)].find((r) => !allDone(r.sets));
@@ -335,7 +338,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
   }
 
   const anySetDone = rows.some((r) => r.sets.some((s) => s.done));
-  const sticky = anySetDone && !finished;
+  const sticky = anySetDone && !finished && !past;
 
   function endRest(skipped: boolean) {
     setRest(null);
@@ -350,7 +353,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="today-h" className="text-lg font-semibold sm:text-xl">
-            Today’s workout
+            {past ? "Logged sets" : "Today’s workout"}
           </h2>
           <p className="mt-0.5 text-sm text-muted">
             {title} · {rows.length} {rows.length === 1 ? "exercise" : "exercises"}
@@ -429,7 +432,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
               {isOpen && (
                 <div id={`sets-${row.id}`} className="mt-3 flex flex-col gap-2 sm:ml-[58px]">
                   {row.sets.map((s, i) => (
-                    <div key={i} className={cn("flex items-center gap-1.5 sm:gap-2", s.done && "opacity-70")}>
+                    <div key={i} className={cn("flex items-center gap-1 min-[360px]:gap-1.5 sm:gap-2", s.done && "opacity-70")}>
                       <span className="w-5 shrink-0 text-center font-mono text-[12px] text-muted sm:w-11 sm:text-left">
                         <span className="max-sm:sr-only">Set </span>
                         {i + 1}
@@ -439,7 +442,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
                           type="button"
                           onClick={() => stepWeight(row, i, -STEP_KG)}
                           aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg less`}
-                          className="grid h-full w-8 shrink-0 place-items-center rounded-l-[3px] text-muted transition-colors active:bg-accent/15 active:text-accent"
+                          className="grid h-full w-7 shrink-0 place-items-center rounded-l-[3px] min-[360px]:w-9 text-muted transition-colors active:bg-accent/15 active:text-accent"
                         >
                           <MinusIcon size={14} />
                         </button>
@@ -465,7 +468,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
                               e.preventDefault();
                               document.getElementById(`r-${row.id}-${i}`)?.focus();
                             }}
-                            className="h-full w-full min-w-0 bg-transparent px-1 text-right font-display text-lg tabular-nums [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
+                            className="h-full w-full min-w-0 bg-transparent px-0.5 text-right font-display text-base tabular-nums min-[360px]:text-lg [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
                           />
                           <span className="pr-1 font-mono text-xs text-muted max-[359px]:hidden">kg</span>
                         </label>
@@ -473,7 +476,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
                           type="button"
                           onClick={() => stepWeight(row, i, STEP_KG)}
                           aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg more`}
-                          className="grid h-full w-8 shrink-0 place-items-center rounded-r-[3px] text-muted transition-colors active:bg-accent/15 active:text-accent"
+                          className="grid h-full w-7 shrink-0 place-items-center rounded-r-[3px] min-[360px]:w-9 text-muted transition-colors active:bg-accent/15 active:text-accent"
                         >
                           <PlusIcon size={14} />
                         </button>
@@ -481,7 +484,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
                       <span className="text-muted max-sm:hidden" aria-hidden="true">
                         ×
                       </span>
-                      <label className="flex h-11 w-[60px] shrink-0 items-center rounded-[3px] sm:w-[68px] border border-line-strong bg-bg/60 focus-within:border-accent">
+                      <label className="flex h-11 w-[52px] shrink-0 items-center rounded-[3px] min-[360px]:w-[60px] sm:w-[68px] border border-line-strong bg-bg/60 focus-within:border-accent">
                         <span className="sr-only">
                           {row.name} set {i + 1} reps
                         </span>
@@ -538,50 +541,56 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
         })}
       </ul>
 
-      <p className="mt-4 text-[13px] text-muted">Tap an exercise to log each set, or the circle to tick them all. Everything saves automatically.</p>
+      <p className="mt-4 text-[13px] text-muted">
+        {past
+          ? "Tap an exercise to fix its sets, weights and ticks. Changes save automatically and update your streak and records."
+          : "Tap an exercise to log each set, or the circle to tick them all. Everything saves automatically."}
+      </p>
 
       {/* Once a set is ticked, the bar stays in reach at the bottom of the screen
           (above the tab bar on phones) until the workout is finished. It steps
           back into the page while the keyboard is open, so it can't cover a field. */}
-      <div className={cn("z-20 mt-3", sticky && "sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] keyboard:static md:bottom-4")}>
-        <div
-          className={cn(
-            "relative flex min-h-16 items-center gap-2 overflow-hidden",
-            sticky && "rounded border border-line-strong bg-surface-solid/95 py-2 pr-2 pl-4 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.9)]",
-          )}
-        >
-          {rest !== null && sticky ? (
-            <>
-              <RestTimer
-                key={rest.id}
-                endsAt={rest.endsAt}
-                total={rest.total}
-                onAdd={() => setRest((r) => r && { ...r, endsAt: r.endsAt + 30_000, total: r.total + 30_000 })}
-                onEnd={endRest}
-              />
-              {/* Finishing early is always one tap away, even mid-rest. */}
-              <Button onClick={() => void finish()} disabled={finishing} className="min-h-11 shrink-0 px-3.5 text-[13px]">
-                {finishing ? "Saving…" : "Finish"}
-              </Button>
-            </>
-          ) : (
-            <>
-              {sticky && (
-                <p className="flex-1 text-sm text-muted tabular-nums">
-                  <span className="font-semibold text-text">{doneCount}</span> / {rows.length} exercises done
-                </p>
-              )}
-              <Button
-                onClick={() => void finish()}
-                disabled={finished || finishing || !anySetDone}
-                className={sticky ? "shrink-0" : "w-full sm:ml-auto sm:w-auto"}
-              >
-                {finished ? "Workout saved ✓" : finishing ? "Saving…" : !online ? "Finish when back online" : "Finish workout"}
-              </Button>
-            </>
-          )}
+      {!past && (
+        <div className={cn("z-20 mt-3", sticky && "sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-sm:-mx-3 keyboard:static md:bottom-4")}>
+          <div
+            className={cn(
+              "relative flex min-h-16 items-center gap-2 overflow-hidden",
+              sticky && "rounded border border-line-strong bg-surface-solid/95 py-2 pr-2 pl-3.5 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.9)]",
+            )}
+          >
+            {rest !== null && sticky ? (
+              <>
+                <RestTimer
+                  key={rest.id}
+                  endsAt={rest.endsAt}
+                  total={rest.total}
+                  onAdd={() => setRest((r) => r && { ...r, endsAt: r.endsAt + 30_000, total: r.total + 30_000 })}
+                  onEnd={endRest}
+                />
+                {/* Finishing early is always one tap away, even mid-rest. */}
+                <Button onClick={() => void finish()} disabled={finishing} className="min-h-11 shrink-0 px-3 text-[13px]">
+                  {finishing ? "Saving…" : "Finish"}
+                </Button>
+              </>
+            ) : (
+              <>
+                {sticky && (
+                  <p className="min-w-0 flex-1 truncate text-sm text-muted tabular-nums">
+                    <span className="font-semibold text-text">{doneCount}</span> / {rows.length} exercises done
+                  </p>
+                )}
+                <Button
+                  onClick={() => void finish()}
+                  disabled={finished || finishing || !anySetDone}
+                  className={sticky ? "shrink-0" : "w-full sm:ml-auto sm:w-auto"}
+                >
+                  {finished ? "Workout saved ✓" : finishing ? "Saving…" : !online ? (sticky ? "Offline" : "Finish when back online") : "Finish workout"}
+                </Button>
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       <Toast toast={toast} onDismiss={dismiss} raised={sticky} />
     </>
@@ -632,18 +641,23 @@ function RestTimer({ endsAt, total, onAdd, onEnd }: { endsAt: number; total: num
         className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-accent transition-transform duration-300 ease-linear"
         style={{ transform: `scaleX(${share})` }}
       />
-      <p className="flex flex-1 items-baseline gap-2" role="timer" aria-label={`Rest, ${left} seconds left`}>
-        <span className="label text-accent! max-[359px]:hidden">Rest</span>
-        <span className="font-display text-[28px] tabular-nums">
+      {/* Label above the time keeps the row narrow enough for a 320 px phone. */}
+      <p className="flex min-w-0 flex-1 flex-col" role="timer" aria-label={`Rest, ${left} seconds left`}>
+        <span className="label leading-none text-accent!">Rest</span>
+        <span className="mt-1 font-display text-2xl leading-none tabular-nums">
           {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
         </span>
       </p>
-      <Button variant="ghost" onClick={onAdd} className="min-h-11 shrink-0 px-2.5 text-[13px]">
+      <button
+        type="button"
+        onClick={onAdd}
+        className="h-11 shrink-0 rounded-[3px] border border-line-strong px-2.5 text-[13px] font-semibold transition-transform active:scale-95"
+      >
         +30s
-      </Button>
-      <Button variant="plain" onClick={() => onEnd(true)} className="min-h-11 shrink-0 px-2 text-[13px]">
+      </button>
+      <button type="button" onClick={() => onEnd(true)} className="h-11 shrink-0 px-2 text-[13px] text-muted transition-transform active:scale-95">
         Skip
-      </Button>
+      </button>
     </>
   );
 }

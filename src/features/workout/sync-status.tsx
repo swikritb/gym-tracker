@@ -16,15 +16,17 @@ export function SyncStatus({ userId }: { userId: string }) {
   const online = useOnline();
   const waiting = useUnsynced().length;
   if (online && waiting === 0) return null;
+  // One short line, so the bar never grows over the page heading.
   const text = !online
     ? waiting > 0
-      ? `Offline — ${waiting} ${waiting === 1 ? "exercise" : "exercises"} saved on this phone, will sync when you’re back online`
-      : "Offline — changes you make to your workout will sync when you’re back online"
+      ? `Offline · ${waiting} saved on this phone, syncs later`
+      : "Offline · changes sync when you’re back"
     : `Syncing ${waiting} ${waiting === 1 ? "exercise" : "exercises"}…`;
   return (
     <div
+      id="sync-bar"
       role="status"
-      className="fixed inset-x-0 top-0 z-50 border-b border-line bg-surface-solid/95 px-4 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 text-center text-[13px] text-muted sm:backdrop-blur-md"
+      className="fixed inset-x-0 top-0 z-50 truncate border-b border-line bg-surface-solid/95 px-4 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 text-center text-[13px] text-muted sm:backdrop-blur-md"
     >
       <span className={online ? "text-accent" : "text-text"}>{text}</span>
     </div>
