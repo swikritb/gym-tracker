@@ -5,7 +5,7 @@ import { deleteBodyWeight, saveBodyWeight } from "@/features/body/actions";
 import { addItems, deleteExercise, removeFromDay, reorderDay, restoreToDay, saveExercise, setDayTitle } from "@/features/routine/actions";
 import { finishWorkout, saveExerciseSets } from "@/features/workout/actions";
 import { isNetworkError, isRedirect } from "@/lib/network";
-import { apply, keyOf, mentionsExercise, supersede, type Op } from "./ops";
+import { apply, keyOf, supersede, withoutExercise, type Op } from "./ops";
 import { clearPhotos, getPhoto, prunePhotos } from "./photos";
 import { mergeReplica } from "./merge";
 import { uuid } from "@/lib/uuid";
@@ -253,8 +253,7 @@ export function dispatch(op: Op) {
   const replaceable = (e: Entry) => key !== null && e.key === key && e.userId === forUser && e.landedAt === undefined && !e.sending;
   mutate((entries) => {
     // A deleted exercise's unsent sets and routine adds would only fail.
-    const deleted = op.t === "exerciseDelete" ? op.exerciseId : null;
-    const kept = deleted ? entries.filter((e) => e.userId !== forUser || e.landedAt !== undefined || e.sending || !mentionsExercise(e.op, deleted)) : entries;
+    const kept = op.t === "exerciseDelete" ? dropAbout(entries, forUser, op.exerciseId) : entries;
     const older = kept.find(replaceable);
     if (!older) return [...kept, { id: uuid(), userId: forUser, key, op }];
     const { op: merged, inPlace } = supersede(older.op, op);
@@ -262,6 +261,15 @@ export function dispatch(op: Op) {
     return inPlace ? kept.map((e) => (e === older ? entry : e)) : [...kept.filter((e) => e !== older), entry];
   });
   flush();
+}
+
+/** The user's unsent changes without the parts about this exercise (other changes in the same op stay). */
+function dropAbout(entries: Entry[], forUser: string, exerciseId: string): Entry[] {
+  return entries.flatMap((e) => {
+    if (e.userId !== forUser || e.landedAt !== undefined || e.sending) return [e];
+    const op = withoutExercise(e.op, exerciseId);
+    return op === null ? [] : op === e.op ? [e] : [{ ...e, op }];
+  });
 }
 
 function flush() {
@@ -319,6 +327,12 @@ async function run() {
     // drop it, say so, and load the server's version.
     failures.delete(entry.id);
     mutate((entries) => entries.filter((e) => e.id !== entry.id));
+    // A new exercise the server refused: what was queued for it would only fail too.
+    if (entry.op.t === "exercise" && entry.op.create) {
+      const forUser = entry.userId;
+      const exerciseId = entry.op.exercise.id;
+      mutate((entries) => dropAbout(entries, forUser, exerciseId));
+    }
     rejectListeners.forEach((l) => l({ op: entry.op, error: result.error }));
     refreshSoon();
   }
@@ -372,7 +386,9 @@ async function send(op: Op): Promise<Result> {
       form.set("repMax", String(e.repMax));
       form.set("notes", e.notes ?? "");
       form.set("removeImage", String(op.removePhoto));
+      form.set("create", String(op.create));
       // The photo waits on the phone; if it's gone (storage cleared), the rest is still saved.
+      // A failure to read it throws: the change is tried again later, photo and all.
       const photo = op.photo ? await getPhoto(op.photo) : null;
       if (photo) form.set("image", new File([photo], `photo.${photo.type.split("/")[1] ?? "jpg"}`, { type: photo.type }));
       return normal(await saveExercise(form));

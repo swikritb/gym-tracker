@@ -24,8 +24,9 @@ export type Op =
    * Create or edit an exercise (its id is made on the phone). `photo`: a new
    * photo waiting on the phone (./photos.ts) — `exercise.imagePath` is then
    * `local:<key>` until the server has it; `removePhoto`: drop the current one.
+   * `create`: a new exercise — an edit never brings back one deleted meanwhile.
    */
-  | { t: "exercise"; exercise: Exercise; photo: string | null; removePhoto: boolean }
+  | { t: "exercise"; exercise: Exercise; photo: string | null; removePhoto: boolean; create: boolean }
   /** Delete an exercise everywhere, with its history (like the server's cascade). */
   | { t: "exerciseDelete"; exerciseId: string };
 
@@ -99,6 +100,7 @@ export function apply(r: Replica, op: Op): Replica {
       });
     case "exercise": {
       const existing = r.exercises.find((e) => e.id === op.exercise.id);
+      if (!existing && !op.create) return r; // deleted meanwhile (elsewhere): the edit is moot
       // The photo: a new one on the phone, removed, or whatever it has now.
       const imagePath = op.photo ? LOCAL_PHOTO + op.photo : op.removePhoto ? null : (existing?.imagePath ?? null);
       const rest = r.exercises.filter((e) => e.id !== op.exercise.id);
@@ -123,22 +125,30 @@ export function apply(r: Replica, op: Op): Replica {
  */
 export function supersede(older: Op, newer: Op): { op: Op; inPlace: boolean } {
   if (newer.t === "exercise") {
-    const keepPhoto = older.t === "exercise" && newer.photo === null && !newer.removePhoto;
-    return { op: keepPhoto ? { ...newer, photo: older.photo, removePhoto: older.removePhoto } : newer, inPlace: true };
+    if (older.t !== "exercise") return { op: newer, inPlace: true };
+    const keepPhoto = newer.photo === null && !newer.removePhoto;
+    // Still a create if the queued one was (it hasn't reached the server yet).
+    const merged = { ...newer, create: newer.create || older.create };
+    return { op: keepPhoto ? { ...merged, photo: older.photo, removePhoto: older.removePhoto } : merged, inPlace: true };
   }
   return { op: newer, inPlace: newer.t === "exerciseDelete" };
 }
 
-/** Whether an unsent change is about this exercise (dropped when it's deleted). */
-export function mentionsExercise(op: Op, exerciseId: string): boolean {
+/**
+ * An unsent change without the parts about this exercise (it was deleted, or
+ * never got created): null when nothing is left of it.
+ */
+export function withoutExercise(op: Op, exerciseId: string): Op | null {
   switch (op.t) {
     case "sets":
     case "restoreItem":
-      return op.exerciseId === exerciseId;
-    case "addItems":
-      return op.items.some((i) => i.exerciseId === exerciseId);
+      return op.exerciseId === exerciseId ? null : op;
+    case "addItems": {
+      const items = op.items.filter((i) => i.exerciseId !== exerciseId);
+      return items.length === 0 ? null : items.length === op.items.length ? op : { ...op, items };
+    }
     default:
-      return false;
+      return op;
   }
 }
 

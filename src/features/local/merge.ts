@@ -16,8 +16,11 @@ export function mergeReplica(prev: Replica | null, next: Replica): Replica {
     ...reply,
     workouts: reply.workouts.map((w) => {
       const changed = new Map(w.logs.map((l) => [l.exerciseId, l]));
-      const kept = (before.get(w.date) ?? []).filter((l) => !changed.has(l.exerciseId));
-      return { ...w, logs: [...kept, ...w.logs].filter((l) => exercises.has(l.exerciseId)) };
+      const old = before.get(w.date) ?? [];
+      const had = new Set(old.map((l) => l.exerciseId));
+      // Changed logs keep their place; new ones go last.
+      const logs = [...old.map((l) => changed.get(l.exerciseId) ?? l), ...w.logs.filter((l) => !had.has(l.exerciseId))];
+      return { ...w, logs: logs.filter((l) => exercises.has(l.exerciseId)) };
     }),
   };
 }

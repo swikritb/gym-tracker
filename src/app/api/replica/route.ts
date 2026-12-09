@@ -35,12 +35,13 @@ export async function GET(request: Request) {
       supabase.from("routine_days").select("weekday, title"),
       supabase.from("routine_items").select("id, weekday, exercise_id").order("position").order("created_at"),
       allPages((from, to) => supabase.from("workouts").select("workout_date, title, completed_at").order("workout_date").range(from, to)),
-      allPages((from, to) => {
-        let q = supabase
-          .from("exercise_logs")
-          .select("id, exercise_id, weight_kg, reps, sets, done, updated_at, workouts!inner(workout_date), exercise_sets(set_no, weight_kg, reps, done)");
-        if (since) q = q.gt("updated_at", since);
-        return q.order("updated_at").order("id").range(from, to);
+      // Paged by key, not offset: a log saved mid-fetch moves to the end (and is
+      // read twice — de-duplicated below) without making another one skip a page.
+      allPagesAfter<{ updated_at: string; id: string }, LogRow>((after) => {
+        let q = supabase.from("exercise_logs").select(LOG_COLUMNS);
+        if (after) q = q.or(`updated_at.gt."${after.updated_at}",and(updated_at.eq."${after.updated_at}",id.gt.${after.id})`);
+        else if (since) q = q.gt("updated_at", since);
+        return q.order("updated_at").order("id").limit(PAGE);
       }),
       allPages((from, to) => supabase.from("body_weights").select("measured_on, weight_kg").order("measured_on").range(from, to)),
     ]);
@@ -49,8 +50,11 @@ export async function GET(request: Request) {
     const timezone = safeTimezone(profile.data?.timezone);
     const titles = new Map(days.data!.map((d) => [d.weekday, d.title]));
     const logsByDate = new Map<string, Workout["logs"]>();
-    let cursor = sinceParam && since ? sinceParam : null;
-    for (const l of logs) {
+    // Logs in write order; a log read twice (saved during this fetch): its last read wins.
+    const latest = new Map(logs.map((l) => [l.id, l]));
+    // Nothing logged (yet): from now on, only what's new.
+    let cursor = sinceParam && since ? sinceParam : new Date().toISOString();
+    for (const l of latest.values()) {
       const date = l.workouts.workout_date;
       const list = logsByDate.get(date) ?? [];
       list.push({
@@ -64,7 +68,7 @@ export async function GET(request: Request) {
           : null,
       });
       logsByDate.set(date, list);
-      if (!cursor || Date.parse(l.updated_at) > Date.parse(cursor)) cursor = l.updated_at;
+      if (Date.parse(l.updated_at) > Date.parse(cursor)) cursor = l.updated_at;
     }
     const replica: Replica = {
       userId,
@@ -98,6 +102,34 @@ export async function GET(request: Request) {
 }
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
+
+const LOG_COLUMNS = "id, exercise_id, weight_kg, reps, sets, done, updated_at, workouts!inner(workout_date), exercise_sets(set_no, weight_kg, reps, done)";
+type LogRow = {
+  id: string;
+  exercise_id: string;
+  weight_kg: number | string;
+  reps: number | null;
+  sets: number | null;
+  done: boolean;
+  updated_at: string;
+  workouts: { workout_date: string };
+  exercise_sets: { set_no: number; weight_kg: number | string; reps: number | null; done: boolean }[];
+};
+
+/** Every row of a query paged by key: each page starts after the last row of the one before. */
+async function allPagesAfter<K, T extends K>(
+  query: (after: K | null) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let after: K | null = null; ;) {
+    const { data, error } = await query(after);
+    if (error) throw new Error(error.message);
+    const page = (data ?? []) as T[];
+    rows.push(...page);
+    if (page.length < PAGE) return rows;
+    after = page[page.length - 1]!;
+  }
+}
 
 /** Every row of a query, past the API's per-request cap. */
 async function allPages<T>(query: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {

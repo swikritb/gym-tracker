@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dashboard, liftPoints, pastDay, summarize, trainedDates } from "../derive";
-import { apply, keyOf, mentionsExercise, supersede, type Op } from "../ops";
+import { apply, keyOf, supersede, withoutExercise, type Op } from "../ops";
 import { mergeReplica } from "../merge";
 import type { Log, Replica } from "../types";
 import type { Exercise, Weekday } from "@/types/domain";
@@ -175,7 +175,7 @@ test("a partial fetch merges changed logs into the copy; deleted exercises' logs
     m.workouts.map((w) => [w.date, w.completedAt, w.logs.map((l) => [l.exerciseId, l.weightKg])]),
     [
       ["2026-11-23", null, [["b", 60]]], // unchanged log kept
-      ["2026-11-30", "2026-11-30T10:00:00Z", [["b", 72.5]]], // replaced; Squat's log gone with Squat
+      ["2026-11-30", "2026-11-30T10:00:00Z", [["b", 72.5]]], // replaced in place; Squat's log gone with Squat
       ["2026-12-01", null, [["b", 75]]], // new day
     ],
   );
@@ -186,7 +186,7 @@ test("a partial fetch merges changed logs into the copy; deleted exercises' logs
 
 test("exercises: made and edited on the phone; the photo stays until changed; delete takes its history", () => {
   const press = { id: "p", name: "Press", targetSets: 3, repMin: 5, repMax: 8, notes: null, imagePath: null };
-  let r = apply(replica(), { t: "exercise", exercise: press, photo: "k1", removePhoto: false });
+  let r = apply(replica(), { t: "exercise", exercise: press, photo: "k1", removePhoto: false, create: true });
   assert.deepEqual(
     r.exercises.map((e) => [e.name, e.imagePath]),
     [
@@ -195,9 +195,9 @@ test("exercises: made and edited on the phone; the photo stays until changed; de
       ["Squat", null],
     ],
   );
-  r = apply(r, { t: "exercise", exercise: { ...press, repMax: 10 }, photo: null, removePhoto: false });
+  r = apply(r, { t: "exercise", exercise: { ...press, repMax: 10 }, photo: null, removePhoto: false, create: false });
   assert.deepEqual([r.exercises[1]!.repMax, r.exercises[1]!.imagePath], [10, "local:k1"]);
-  r = apply(r, { t: "exercise", exercise: press, photo: null, removePhoto: true });
+  r = apply(r, { t: "exercise", exercise: press, photo: null, removePhoto: true, create: false });
   assert.equal(r.exercises[1]!.imagePath, null);
   r = apply(replica(), { t: "exerciseDelete", exerciseId: "b" });
   assert.deepEqual([r.exercises.map((e) => e.id), r.routine[0]!.items, r.workouts[0]!.logs], [["s"], [], []]);
@@ -205,12 +205,24 @@ test("exercises: made and edited on the phone; the photo stays until changed; de
 
 test("a newer exercise edit keeps the queued one's place and photo; delete drops changes about it", () => {
   const press = { id: "p", name: "Press", targetSets: 3, repMin: 5, repMax: 8, notes: null, imagePath: null };
-  const created: Op = { t: "exercise", exercise: press, photo: "k1", removePhoto: false };
-  const edited: Op = { t: "exercise", exercise: { ...press, name: "OHP" }, photo: null, removePhoto: false };
+  const created: Op = { t: "exercise", exercise: press, photo: "k1", removePhoto: false, create: true };
+  const edited: Op = { t: "exercise", exercise: { ...press, name: "OHP" }, photo: null, removePhoto: false, create: false };
   const s = supersede(created, edited);
   assert.equal(s.inPlace, true);
-  assert.deepEqual(s.op.t === "exercise" && [s.op.exercise.name, s.op.photo], ["OHP", "k1"]);
+  assert.deepEqual(s.op.t === "exercise" && [s.op.exercise.name, s.op.photo, s.op.create], ["OHP", "k1", true]);
+  // An edit of an exercise that's gone doesn't bring it back.
+  assert.equal(apply(replica(), edited).exercises.length, 2);
   assert.equal(keyOf(edited), keyOf({ t: "exerciseDelete", exerciseId: "p" }));
-  assert.equal(mentionsExercise({ t: "addItems", weekday: 0, items: [{ itemId: "i", exerciseId: "p" }] }, "p"), true);
-  assert.equal(mentionsExercise({ t: "dayTitle", weekday: 0, title: null }, "p"), false);
+  const add: Op = {
+    t: "addItems",
+    weekday: 0,
+    items: [
+      { itemId: "i", exerciseId: "p" },
+      { itemId: "j", exerciseId: "b" },
+    ],
+  };
+  assert.deepEqual(withoutExercise(add, "p"), { ...add, items: [{ itemId: "j", exerciseId: "b" }] }); // the other add stays
+  assert.equal(withoutExercise({ t: "sets", date: "2026-12-01", exerciseId: "p", sets: [], refresh: false }, "p"), null);
+  const title: Op = { t: "dayTitle", weekday: 0, title: null };
+  assert.equal(withoutExercise(title, "p"), title);
 });

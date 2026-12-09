@@ -108,7 +108,7 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
     const { name, targetSets, repMin, repMax, notes } = fields;
     const id = exercise?.id ?? uuid();
     const values = { id, name, targetSets, repMin, repMax, notes, imagePath: exercise?.imagePath ?? null };
-    dispatch({ t: "exercise", exercise: values, photo, removePhoto: removeImage && !photo });
+    dispatch({ t: "exercise", exercise: values, photo, removePhoto: removeImage && !photo, create: !exercise });
     if (!exercise) dispatch({ t: "addItems", weekday, items: [{ itemId: uuid(), exerciseId: id }] });
     onDone();
   }

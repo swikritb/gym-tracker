@@ -62,6 +62,8 @@ export async function saveExercise(formData: FormData): Promise<FormState & { st
     const { data: names, error: namesErr } = await supabase.from("exercises").select("id, name, image_path");
     if (namesErr) throw new Error(namesErr.message);
     const current = names.find((e) => e.id === v.id);
+    // An edit of an exercise deleted meanwhile (another device) doesn't bring it back.
+    if (!current && formData.get("create") !== "true") return { ok: false, message: "That exercise was deleted, so the change wasn’t saved." };
     // Editing without renaming is always allowed, even if an older duplicate exists.
     const renamed = !current || !sameExerciseName(current.name, v.name);
     const clash = renamed ? names.find((e) => e.id !== v.id && sameExerciseName(e.name, v.name)) : undefined;
