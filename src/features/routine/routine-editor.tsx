@@ -424,7 +424,7 @@ function RoutineRow({
             {...grip}
             onContextMenu={(e) => e.preventDefault()} // a long press picks the row up, not a menu
             className={cn(
-              "-my-1 -ml-2 grid h-12 w-9 shrink-0 cursor-grab touch-pan-y place-items-center [-webkit-touch-callout:none] select-none text-muted hover:text-text active:cursor-grabbing",
+              "-my-1 -ml-3 grid h-12 w-11 shrink-0 cursor-grab touch-pan-y place-items-center [-webkit-touch-callout:none] select-none text-muted hover:text-text active:cursor-grabbing",
               dragging && "text-accent",
             )}
           >
