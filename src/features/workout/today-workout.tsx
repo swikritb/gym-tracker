@@ -258,10 +258,34 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
 
   function editSet(row: TodayExercise, i: number, patch: Partial<SetRow>) {
     if (checkNewDay()) return;
+    const old = row.sets[i]!;
     changeSets(
       row,
-      row.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)),
+      row.sets.map((s, j) => {
+        if (j === i) return { ...s, ...patch };
+        // Change a set's weight or reps and the sets after it that still matched
+        // follow (until ticked), so a new working weight is typed once, not per set.
+        if (j > i && !s.done) {
+          const next = { ...s };
+          if (patch.weight !== undefined && s.weight === old.weight) next.weight = patch.weight;
+          if (patch.reps !== undefined && s.reps === old.reps) next.reps = patch.reps;
+          return next;
+        }
+        return s;
+      }),
       "typing",
+    );
+  }
+
+  /** Every set not ticked yet takes the best weight (reps stay). */
+  function fillBest(row: TodayExercise) {
+    if (row.bestKg === null || checkNewDay()) return;
+    const weight = String(row.bestKg);
+    buzz(8);
+    changeSets(
+      row,
+      row.sets.map((s) => (s.done ? s : { ...s, weight })),
+      "now",
     );
   }
 
@@ -394,14 +418,14 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                         <span className="max-sm:sr-only">Set </span>
                         {i + 1}
                       </span>
-                      <div className="flex h-11 min-w-0 flex-1 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent">
+                      <div className="flex h-11 min-w-0 flex-1 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent sm:max-w-64">
                         <button
                           type="button"
                           onClick={() => stepWeight(row, i, -STEP_KG)}
                           aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg less`}
-                          className="grid h-full w-7 shrink-0 place-items-center rounded-l-[3px] min-[360px]:w-9 text-muted transition-colors active:bg-accent/15 active:text-accent"
+                          className="grid h-full w-10 shrink-0 place-items-center rounded-l-[3px] border-r border-line bg-text/4 text-text transition-colors min-[360px]:w-11 active:bg-accent/20 active:text-accent"
                         >
-                          <MinusIcon size={14} />
+                          <MinusIcon size={18} />
                         </button>
                         <label className="flex h-full min-w-0 flex-1 items-center">
                           <span className="sr-only">
@@ -425,17 +449,17 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                               e.preventDefault();
                               document.getElementById(`r-${row.id}-${i}`)?.focus();
                             }}
-                            className="h-full w-full min-w-0 bg-transparent px-0.5 text-right font-display text-base tabular-nums min-[360px]:text-lg [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
+                            className="h-full w-full min-w-0 bg-transparent px-1 text-center font-display sm:text-right text-base tabular-nums min-[360px]:text-lg [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
                           />
-                          <span className="pr-1 font-mono text-xs text-muted max-[359px]:hidden">kg</span>
+                          <span className="pr-1.5 font-mono text-xs text-muted max-sm:hidden">kg</span>
                         </label>
                         <button
                           type="button"
                           onClick={() => stepWeight(row, i, STEP_KG)}
                           aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg more`}
-                          className="grid h-full w-7 shrink-0 place-items-center rounded-r-[3px] min-[360px]:w-9 text-muted transition-colors active:bg-accent/15 active:text-accent"
+                          className="grid h-full w-10 shrink-0 place-items-center rounded-r-[3px] border-l border-line bg-text/4 text-text transition-colors min-[360px]:w-11 active:bg-accent/20 active:text-accent"
                         >
-                          <PlusIcon size={14} />
+                          <PlusIcon size={18} />
                         </button>
                       </div>
                       <span className="text-muted max-sm:hidden" aria-hidden="true">
@@ -483,11 +507,17 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                       </button>
                     </div>
                   ))}
-                  <div className="flex gap-2 pt-1">
-                    <Button variant="ghost" onClick={() => addSet(row)} disabled={row.sets.length >= MAX_SETS} className="min-h-10 px-3 text-[13px]">
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {/* One tap to start every set left at your best (PR) weight. */}
+                    {row.bestKg !== null && row.bestKg > 0 && row.sets.some((s) => !s.done && parseWeight(s.weight) !== row.bestKg) && (
+                      <Button variant="ghost" onClick={() => fillBest(row)} className="min-h-11 px-3 text-[13px]">
+                        Use best · {formatKg(row.bestKg)} kg
+                      </Button>
+                    )}
+                    <Button variant="ghost" onClick={() => addSet(row)} disabled={row.sets.length >= MAX_SETS} className="min-h-11 px-3 text-[13px]">
                       <PlusIcon size={14} /> Add set
                     </Button>
-                    <Button variant="ghost" onClick={() => removeSet(row)} disabled={row.sets.length <= 1} className="min-h-10 px-3 text-[13px]">
+                    <Button variant="ghost" onClick={() => removeSet(row)} disabled={row.sets.length <= 1} className="min-h-11 px-3 text-[13px]">
                       <MinusIcon size={14} /> Remove last
                     </Button>
                   </div>
