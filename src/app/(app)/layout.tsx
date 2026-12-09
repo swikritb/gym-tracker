@@ -1,11 +1,15 @@
+import { Suspense } from "react";
 import { BottomNav, SideRail } from "@/components/layout/nav";
+import { requireUser } from "@/lib/supabase/server";
 import { PullToRefresh } from "@/components/layout/pull-to-refresh";
 import { SyncStatus } from "@/features/workout/sync-status";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh">
-      <SyncStatus />
+      <Suspense fallback={null}>
+        <Sync />
+      </Suspense>
       <PullToRefresh />
       <SideRail />
       <main
@@ -17,4 +21,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <BottomNav />
     </div>
   );
+}
+
+/** Starts syncing sets saved offline, on every app page (not just Home). */
+async function Sync() {
+  const { userId } = await requireUser();
+  return <SyncStatus userId={userId} />;
 }

@@ -14,7 +14,7 @@ import { callAction, OFFLINE_MESSAGE } from "@/lib/network";
 import { useOnline } from "@/lib/use-online";
 import type { SetRow, TodayExercise } from "@/features/dashboard/data";
 import { finishWorkout } from "./actions";
-import { onRejected, queueSave, startSync, useUnsynced, type SetPayload, type Unsynced } from "./sync";
+import { EMPTY, onRejected, queueSave, startSync, useUnsynced, type SetPayload, type Unsynced } from "./sync";
 import { useKeyedDebounce } from "./use-debounced-callback";
 import { useWakeLock } from "./use-wake-lock";
 
@@ -103,19 +103,25 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
   // Sets saved on this phone but not yet on the server (e.g. no signal, then
   // the app was closed) win over the server's copy until they're sent.
   const unsynced = useUnsynced();
-  const [seenUnsynced, setSeenUnsynced] = useState<Unsynced[]>(unsynced);
+  // Starts empty so a fresh mount (e.g. picking the same rest-day workout again) adopts them too.
+  const [seenUnsynced, setSeenUnsynced] = useState<Unsynced[]>(EMPTY);
   if (unsynced !== seenUnsynced) {
     setSeenUnsynced(unsynced);
     const waiting = new Map(unsynced.filter((u) => u.date === date && !touched.has(u.exerciseId)).map((u) => [u.exerciseId, u.sets]));
     if (waiting.size) {
-      setRows((current) => current.map((r) => (waiting.has(r.id) ? { ...r, sets: fromPayload(waiting.get(r.id)!) } : r)));
+      setRows((current) =>
+        current.map((r) => {
+          const queued = waiting.get(r.id);
+          if (!queued) return r;
+          const sets = fromPayload(queued);
+          return { ...r, sets, isNewPr: isPr(sets, r.bestKg) };
+        }),
+      );
       setTouched((prev) => new Set([...prev, ...waiting.keys()]));
     }
   }
   const unsyncedToday = unsynced.some((u) => u.date === date);
   const online = useOnline();
-
-  useEffect(() => startSync(userId), [userId]);
 
   // The server refused a save (not a lost connection): say so and reload what's stored.
   useEffect(

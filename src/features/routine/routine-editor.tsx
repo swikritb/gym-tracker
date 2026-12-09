@@ -46,7 +46,10 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
       action: {
         label: "Undo",
         onClick: async () => {
-          const res = await callAction(() => restoreToDay({ weekday, exerciseId: exercise.id, index }), { ok: false, message: OFFLINE_MESSAGE });
+          const res = await callAction(() => restoreToDay({ weekday, exerciseId: exercise.id, index }), { ok: false, message: OFFLINE_MESSAGE }).catch(() => ({
+            ok: false,
+            message: "Try again.",
+          }));
           if (!res.ok) show({ title: "Couldn't undo", text: res.message ?? "Try again.", tone: "error" });
         },
       },

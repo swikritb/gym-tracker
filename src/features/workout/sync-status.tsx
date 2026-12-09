@@ -1,10 +1,18 @@
 "use client";
 
+import { useEffect } from "react";
 import { useOnline } from "@/lib/use-online";
-import { useUnsynced } from "./sync";
+import { startSync, stopSync, useUnsynced } from "./sync";
 
-/** A slim bar at the top: offline, and/or sets waiting to be sent. */
-export function SyncStatus() {
+/**
+ * Starts the set-sync queue for the signed-in user on every app page, and
+ * shows a slim bar at the top when offline and/or sets are waiting to be sent.
+ */
+export function SyncStatus({ userId }: { userId: string }) {
+  useEffect(() => {
+    startSync(userId);
+    return stopSync; // leaving the app pages (sign-out)
+  }, [userId]);
   const online = useOnline();
   const waiting = useUnsynced().length;
   if (online && waiting === 0) return null;

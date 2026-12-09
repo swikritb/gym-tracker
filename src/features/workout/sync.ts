@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { isNetworkError } from "@/lib/network";
+import { isNetworkError, isRedirect } from "@/lib/network";
 import { saveExerciseSets } from "./actions";
 
 /**
@@ -67,7 +67,11 @@ function remove(key: string) {
   entries = rest;
 }
 
-/** Start syncing for the signed-in user; sends anything left over from before. */
+/**
+ * Start syncing for the signed-in user; sends anything left over from before.
+ * Called from the app layout on every page, so leftovers are sent even if
+ * Home is never opened.
+ */
 export function startSync(forUser: string) {
   load();
   if (userId !== forUser) {
@@ -75,6 +79,15 @@ export function startSync(forUser: string) {
     publish();
   }
   flushAll();
+}
+
+/** Signed out: keep everything on the phone, but stop sending it. */
+export function stopSync() {
+  if (userId === null) return;
+  userId = null;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  publish();
 }
 
 /** Queue the latest sets of one exercise on one day and send them. */
@@ -87,6 +100,7 @@ export function queueSave(date: string, exerciseId: string, sets: SetPayload[], 
 }
 
 function flushAll() {
+  if (!userId) return;
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
   for (const e of snapshot) void send(keyOf(e.date, e.exerciseId));
@@ -107,15 +121,15 @@ async function send(key: string) {
     res = await saveExerciseSets({ date: entry.date, exerciseId: entry.exerciseId, sets: entry.sets, refresh: entry.refresh });
   } catch (e) {
     inFlight.delete(key);
-    if (isNetworkError(e))
-      scheduleRetry(); // keep it; try again later
+    // Session expired: Next is redirecting to /login. Keep the entry on the
+    // phone; it's sent after signing back in.
+    if (isRedirect(e)) return;
+    // Lost connection: keep it and try again later.
+    if (isNetworkError(e)) scheduleRetry();
     else reject(key, entry, "Couldn't save. Try again.");
     return;
   }
   inFlight.delete(key);
-  // No result: the session expired and Next is redirecting to /login. The
-  // entry stays saved on the phone and is sent after signing back in.
-  if (!res) return;
   retryDelay = 2000;
 
   if (!res.ok) {
@@ -141,6 +155,12 @@ async function send(key: string) {
 
 function reject(key: string, entry: Unsynced, error: string) {
   serverFailures.delete(key);
+  // Newer changes were made meanwhile: they may well be fine, so send them
+  // instead of dropping them along with the refused one.
+  if (entries[key] && entries[key].v !== entry.v) {
+    void send(key);
+    return;
+  }
   remove(key);
   publish();
   rejectListeners.forEach((l) => l({ date: entry.date, exerciseId: entry.exerciseId, error }));
@@ -158,7 +178,7 @@ function subscribe(cb: () => void) {
   return () => void listeners.delete(cb);
 }
 
-const EMPTY: Unsynced[] = [];
+export const EMPTY: Unsynced[] = [];
 
 /** Changes not yet saved to the server for the signed-in user. */
 export function useUnsynced(): Unsynced[] {

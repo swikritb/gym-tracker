@@ -45,7 +45,7 @@ export async function finishWorkout(input: { date: string; title: string | null 
     const { supabase } = await requireUser();
     // workout_for creates the day's workout if needed and refuses future dates.
     const { data: workoutId, error: wErr } = await supabase.rpc("workout_for", { p_date: parsed.data.date });
-    if (wErr) throw new Error(wErr.message);
+    if (wErr) throw wErr.code === "22023" ? new UserError(wErr.message) : new Error(wErr.message);
     const { error } = await supabase.from("workouts").update({ completed_at: new Date().toISOString(), title: parsed.data.title }).eq("id", workoutId);
     if (error) throw new Error(error.message);
   } catch (e) {

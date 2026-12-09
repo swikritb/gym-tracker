@@ -28,7 +28,10 @@ async function uploadImage(supabase: ServerClient, userId: string, file: File): 
   if (file.size > MAX_IMAGE_BYTES) throw new UserError("Photo must be under 3 MB.");
   const path = `${userId}/${crypto.randomUUID()}.${EXT[type]}`;
   const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: type, upsert: false });
-  if (error) throw new Error(`Photo upload failed: ${error.message}`, { cause: error });
+  if (error) {
+    console.error(error);
+    throw new UserError("Photo upload failed. Try again, or save without a photo.");
+  }
   return path;
 }
 

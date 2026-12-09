@@ -8,7 +8,13 @@ export const OFFLINE_MESSAGE = "No connection. Check your signal and try again."
  * returning a result.
  */
 export function isNetworkError(e: unknown): boolean {
+  if (isRedirect(e)) return false;
   return e instanceof TypeError || (typeof navigator !== "undefined" && !navigator.onLine);
+}
+
+/** A Server Action that redirected (e.g. expired session → /login) rejects with this. */
+export function isRedirect(e: unknown): boolean {
+  return typeof e === "object" && e !== null && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT");
 }
 
 /** Wraps a form Server Action so a lost connection shows a message instead of the error page. */

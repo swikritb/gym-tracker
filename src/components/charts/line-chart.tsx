@@ -65,6 +65,8 @@ export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint
           // Mouse: follow the cursor. Touch: follow the finger while it's down.
           if (e.pointerType === "mouse" || e.buttons) setActive(indexAt(e));
         }}
+        // A touch that turns into a page scroll: hide the tooltip.
+        onPointerCancel={() => setActive(null)}
         onPointerLeave={(e) => {
           if (e.pointerType === "mouse") setActive(null);
         }}
