@@ -55,6 +55,7 @@ async function Body() {
                 <WeightChange value={stats.change30} />
               </Stat>
             </div>
+            {chart.length === 1 && <p className="text-[13px] text-muted">Log your weight on another day to see a trend line.</p>}
             {chart.length > 1 && (
               <LineChart
                 points={chart.map((e) => ({ label: formatShort(e.date), value: e.weightKg }))}

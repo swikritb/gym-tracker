@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
+import { toUserMessage } from "@/lib/errors";
 import { z } from "zod";
 import { todayIn, weekdayOf } from "@/lib/dates";
 import { sameExerciseName } from "@/lib/exercise-name";
@@ -82,7 +83,7 @@ export async function createTodayRoutine(input: TodayRoutineInput): Promise<{ ok
     }
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login
-    return { ok: false, error: e instanceof Error ? e.message : "Couldn't save your workout. Try again." };
+    return { ok: false, error: toUserMessage(e, "Couldn't save your workout. Try again.") };
   }
   revalidatePath("/", "layout");
   return { ok: true };

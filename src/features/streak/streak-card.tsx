@@ -83,9 +83,11 @@ export function StreakCard({ streak, strip }: Pick<DashboardData, "streak" | "st
       </ol>
       <StreakLegend className="mt-3.5" />
       <p className="mt-5 border-t border-line pt-4 text-[13.5px] text-muted">
-        {streak.todayPending
-          ? `Train today to make it ${streak.current + 1}. Rest days never break your streak.`
-          : "Rest days don’t break your streak — only skipping a planned workout does."}
+        {streak.current === 0 && streak.longest === 0
+          ? "Finish your first workout to start your streak. Rest days never break it."
+          : streak.todayPending
+            ? `Train today to make it ${streak.current + 1}. Rest days never break your streak.`
+            : "Rest days don’t break your streak — only skipping a planned workout does."}
       </p>
     </Card>
   );

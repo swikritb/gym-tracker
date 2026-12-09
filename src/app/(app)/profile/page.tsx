@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronRightIcon, ShieldIcon } from "@/components/icons";
+import { ChevronRightIcon, FlameIcon, ShieldIcon } from "@/components/icons";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,14 @@ async function Profile() {
         <ProfileForm displayName={profile.displayName ?? ""} timezone={profile.timezone} timezones={Intl.supportedValuesOf("timeZone")} />
       </Card>
       <Card className="flex flex-col gap-1 py-2 sm:py-2">
-        <Link href="/password" className="flex min-h-12 items-center justify-between hover:text-accent">
+        {/* The streak calendar has no tab on phones. */}
+        <Link href="/streak" className="flex min-h-12 items-center justify-between hover:text-accent md:hidden">
+          <span className="flex items-center gap-2.5">
+            <FlameIcon size={18} className="text-accent" /> Streak calendar
+          </span>
+          <ChevronRightIcon size={18} />
+        </Link>
+        <Link href="/password" className="flex min-h-12 items-center justify-between border-t border-line hover:text-accent md:border-t-0">
           Change password <ChevronRightIcon size={18} />
         </Link>
         {admin && (

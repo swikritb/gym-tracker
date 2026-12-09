@@ -82,10 +82,11 @@ async function Progress({ searchParams }: { searchParams: PageProps<"/progress">
           <Stat label="Sessions" value={String(history.length)} />
         </dl>
         <LineChart
-          points={chartPoints.map((p) => ({ label: formatShort(p.date), value: p.weightKg }))}
+          points={chartPoints.map((p) => ({ label: formatShort(p.date), value: p.weightKg, detail: p.reps ? `× ${p.reps} reps` : undefined }))}
           highlight={best}
           ariaLabel={`${current.name} weight over the last ${chartPoints.length} sessions`}
         />
+        {chartPoints.length === 1 && <p className="mt-2 text-[13px] text-muted">Log {current.name} again to see a trend line.</p>}
       </Card>
 
       <Card aria-labelledby="hist-h">

@@ -1,6 +1,10 @@
+"use client";
+
+import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { formatKg } from "@/lib/format";
 
-export type ChartPoint = { label: string; value: number };
+/** `detail` is extra text for the tooltip, e.g. "× 8 reps". */
+export type ChartPoint = { label: string; value: number; detail?: string };
 
 const W = 640;
 const H = 212;
@@ -10,9 +14,11 @@ const PAD_X = 12;
 
 /**
  * Lightweight responsive SVG line chart (no chart library needed for one series).
- * Highlights the personal best with a pulsing marker.
+ * Highlights the personal best with a pulsing marker. Tap or drag across it
+ * (or use the arrow keys) to read any point's date and value.
  */
 export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint[]; highlight: number; ariaLabel: string }) {
+  const [active, setActive] = useState<number | null>(null);
   if (points.length === 0) return null;
   const values = points.map((p) => p.value);
   const lo = Math.max(0, Math.floor((Math.min(...values) - 2.5) / 5) * 5);
@@ -27,6 +33,21 @@ export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint
   const hx = x(highlight).toFixed(1);
   const hy = y(points[highlight]?.value ?? 0).toFixed(1);
   const xLabels = pickLabels(points);
+  const current = active !== null && active < points.length ? active : null;
+
+  const indexAt = (e: PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const svgX = ((e.clientX - rect.left) / rect.width) * W;
+    if (points.length === 1) return 0;
+    return Math.max(0, Math.min(points.length - 1, Math.round(((svgX - PAD_X) / (W - PAD_X * 2)) * (points.length - 1))));
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const from = current ?? (e.key === "ArrowLeft" ? points.length : -1);
+      setActive(Math.max(0, Math.min(points.length - 1, from + (e.key === "ArrowLeft" ? -1 : 1))));
+    } else if (e.key === "Escape") setActive(null);
+  };
 
   return (
     <div className="grid grid-cols-[34px_minmax(0,1fr)] gap-2">
@@ -35,8 +56,42 @@ export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint
           <span key={i}>{formatKg(t)}</span>
         ))}
       </div>
-      <div>
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel} className="block h-auto w-full overflow-visible text-accent">
+      <div
+        className="relative touch-pan-y outline-none select-none focus-visible:ring-1 focus-visible:ring-accent/60"
+        tabIndex={0}
+        aria-label={`${ariaLabel}. Use the left and right arrow keys to read each point.`}
+        onPointerDown={(e) => setActive(indexAt(e))}
+        onPointerMove={(e) => {
+          // Mouse: follow the cursor. Touch: follow the finger while it's down.
+          if (e.pointerType === "mouse" || e.buttons) setActive(indexAt(e));
+        }}
+        // A touch that turns into a page scroll: hide the tooltip.
+        onPointerCancel={() => setActive(null)}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") setActive(null);
+        }}
+        onKeyDown={onKey}
+        onBlur={() => setActive(null)}
+      >
+        {current !== null && (
+          <div
+            role="status"
+            className="pointer-events-none absolute -top-2 z-10 -translate-y-full rounded-[3px] border border-line-strong bg-surface-solid px-2.5 py-1.5 text-center whitespace-nowrap shadow-lg"
+            style={{
+              left: `${(x(current) / W) * 100}%`,
+              transform: `translate(${current === 0 && points.length > 1 ? "-12%" : current === points.length - 1 && points.length > 1 ? "-88%" : "-50%"}, -100%)`,
+            }}
+          >
+            <span className="block font-display text-lg leading-tight tabular-nums">
+              {formatKg(points[current]!.value)} <span className="text-[13px] text-muted">kg</span>
+            </span>
+            <span className="block text-[12px] text-muted">
+              {points[current]!.label}
+              {points[current]!.detail ? ` · ${points[current]!.detail}` : ""}
+            </span>
+          </div>
+        )}
+        <svg viewBox={`0 0 ${W} ${H}`} aria-hidden="true" className="block h-auto w-full overflow-visible text-accent">
           <defs>
             <linearGradient id="chart-fade" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="currentColor" stopOpacity="0.22" />
@@ -60,6 +115,29 @@ export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint
           />
           <circle cx={hx} cy={hy} r="5" fill="none" stroke="currentColor" className="origin-center animate-ping-soft [transform-box:fill-box]" />
           <circle cx={hx} cy={hy} r="5" fill="currentColor" />
+          {current !== null && (
+            <g>
+              <line
+                x1={x(current)}
+                x2={x(current)}
+                y1={TOP}
+                y2={BOTTOM}
+                stroke="currentColor"
+                strokeOpacity="0.45"
+                strokeDasharray="3 3"
+                vectorEffect="non-scaling-stroke"
+              />
+              <circle
+                cx={x(current)}
+                cy={y(points[current]!.value)}
+                r="6"
+                fill="var(--color-bg)"
+                stroke="currentColor"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
+          )}
         </svg>
         <div className="mt-1.5 flex justify-between font-mono text-[10.5px] text-muted" aria-hidden="true">
           {xLabels.map((l, i) => (

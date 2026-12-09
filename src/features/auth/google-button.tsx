@@ -1,19 +1,30 @@
 "use client";
 
+import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { FormMessage } from "@/components/ui/field";
+import { isNetworkError, OFFLINE_MESSAGE } from "@/lib/network";
 import { signInWithGoogle } from "./actions";
 
 /** "Continue with Google" — works for both new and existing accounts. */
 export function GoogleButton() {
   // Capture the device timezone so a brand-new account's "today" matches the user's clock.
-  const submit = (formData: FormData) => {
+  const [error, setError] = useState<string>();
+  const submit = async (formData: FormData) => {
+    setError(undefined);
     formData.set("timezone", Intl.DateTimeFormat().resolvedOptions().timeZone);
-    return signInWithGoogle(formData);
+    try {
+      await signInWithGoogle(formData);
+    } catch (e) {
+      if (!isNetworkError(e)) throw e;
+      setError(OFFLINE_MESSAGE);
+    }
   };
   return (
-    <form action={submit}>
+    <form action={submit} className="flex flex-col gap-2">
       <Submit />
+      <FormMessage ok={false} message={error} />
     </form>
   );
 }

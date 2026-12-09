@@ -1,10 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { TrophyIcon, XIcon } from "@/components/icons";
+import { CheckIcon, TrophyIcon, XIcon } from "@/components/icons";
 import { cn } from "./cn";
 
-export type ToastMessage = { title: string; text: string; tone?: "accent" | "error" };
+export type ToastMessage = {
+  title: string;
+  text: string;
+  /** accent: an achievement (trophy); done: a plain confirmation; error: something failed. */
+  tone?: "accent" | "done" | "error";
+  /** e.g. Undo. The toast stays up longer when it has one. */
+  action?: { label: string; onClick: () => void };
+};
 
 /** Small hook: one toast at a time, auto-dismissed. */
 export function useToast(timeout = 3200) {
@@ -15,22 +22,28 @@ export function useToast(timeout = 3200) {
     (message: ToastMessage) => {
       if (timer.current) clearTimeout(timer.current);
       setToast(message);
-      timer.current = setTimeout(() => setToast(null), timeout);
+      timer.current = setTimeout(() => setToast(null), message.action ? Math.max(timeout, 6000) : timeout);
     },
     [timeout],
   );
   const dismiss = useCallback(() => setToast(null), []);
 
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
 
   return { toast, show, dismiss };
 }
 
 export function Toast({ toast, onDismiss }: { toast: ToastMessage | null; onDismiss: () => void }) {
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 flex justify-center md:inset-x-auto md:right-7 md:bottom-7">
+    <div
+      aria-live="polite"
+      className="pointer-events-none fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 flex justify-center md:inset-x-auto md:right-7 md:bottom-7"
+    >
       {toast && (
         <div
           role="status"
@@ -40,17 +53,26 @@ export function Toast({ toast, onDismiss }: { toast: ToastMessage | null; onDism
           )}
         >
           <span
-            className={cn(
-              "grid size-10 shrink-0 place-items-center rounded-[3px]",
-              toast.tone === "error" ? "bg-danger text-bg" : "bg-accent text-on-accent",
-            )}
+            className={cn("grid size-10 shrink-0 place-items-center rounded-[3px]", toast.tone === "error" ? "bg-danger text-bg" : "bg-accent text-on-accent")}
           >
-            {toast.tone === "error" ? <XIcon size={20} /> : <TrophyIcon size={20} />}
+            {toast.tone === "error" ? <XIcon size={20} /> : toast.tone === "done" ? <CheckIcon size={20} /> : <TrophyIcon size={20} />}
           </span>
           <span className="min-w-0 flex-1">
             <span className={cn("label block", toast.tone === "error" ? "text-danger" : "text-accent")}>{toast.title}</span>
             <span className="block truncate text-[15px] font-semibold">{toast.text}</span>
           </span>
+          {toast.action && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.action!.onClick();
+                onDismiss();
+              }}
+              className="min-h-10 shrink-0 rounded-[3px] px-3 text-sm font-semibold text-accent hover:bg-accent/10"
+            >
+              {toast.action.label}
+            </button>
+          )}
           <button type="button" onClick={onDismiss} aria-label="Dismiss" className="grid size-10 place-items-center text-muted">
             <XIcon size={16} />
           </button>

@@ -1,20 +1,26 @@
 "use client";
 
-import Image from "next/image";
 import { useActionState, useCallback, useEffect, useState, useTransition } from "react";
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, XIcon } from "@/components/icons";
 import { Button, IconButton } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/components/ui/cn";
 import { FormMessage, inputClass } from "@/components/ui/field";
+import { Photo } from "@/components/ui/photo";
 import { Sheet } from "@/components/ui/sheet";
+import { Toast, useToast } from "@/components/ui/toast";
 import { initialFormState } from "@/lib/action-state";
+import { callAction, guardForm, OFFLINE_MESSAGE } from "@/lib/network";
 import { WEEKDAY_LONG, WEEKDAY_SHORT } from "@/lib/dates";
 import { formatTarget } from "@/lib/format";
 import type { RoutineDayWithItems } from "@/services/routine";
 import type { Exercise, Weekday } from "@/types/domain";
-import { addExistingToDay, moveItem, removeFromDay, saveDayTitle } from "./actions";
+import { addExistingToDay, moveItem, removeFromDay, restoreToDay, saveDayTitle } from "./actions";
 import { ExerciseForm } from "./exercise-form";
+
+// A lost connection shows a message instead of the error page.
+const guardedSaveDayTitle = guardForm(saveDayTitle);
+const guardedAddExistingToDay = guardForm(addExistingToDay);
 
 type SheetState = { mode: "new" } | { mode: "edit"; exercise: Exercise } | { mode: "library" } | null;
 
@@ -29,6 +35,26 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
   const [selected, setSelected] = useState<Weekday>(todayWeekday);
   const [sheet, setSheet] = useState<SheetState>(null);
   const closeSheet = useCallback(() => setSheet(null), []);
+  const { toast, show, dismiss } = useToast();
+
+  // Removing is instant (easy to mis-tap on a phone), so offer an Undo.
+  function removed(weekday: Weekday, exercise: Exercise, index: number) {
+    show({
+      title: "Removed",
+      text: `${exercise.name} · ${WEEKDAY_SHORT[weekday]}`,
+      tone: "done",
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          const res = await callAction(() => restoreToDay({ weekday, exerciseId: exercise.id, index }), { ok: false, message: OFFLINE_MESSAGE }).catch(() => ({
+            ok: false,
+            message: "Try again.",
+          }));
+          if (!res.ok) show({ title: "Couldn't undo", text: res.message ?? "Try again.", tone: "error" });
+        },
+      },
+    });
+  }
   const day = routine[selected]!;
   const isRest = day.items.length === 0;
   const onDay = day.items.map((i) => i.exercise.id);
@@ -92,6 +118,7 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
                 isFirst={index === 0}
                 isLast={index === day.items.length - 1}
                 onEdit={() => setSheet({ mode: "edit", exercise: item.exercise })}
+                onRemoved={() => removed(selected, item.exercise, index)}
               />
             ))}
           </ol>
@@ -112,7 +139,13 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
       <Sheet
         open={sheet !== null}
         onClose={closeSheet}
-        title={sheet?.mode === "edit" ? "Edit exercise" : sheet?.mode === "library" ? `Add to ${WEEKDAY_LONG[selected]}` : `New exercise · ${WEEKDAY_SHORT[selected]}`}
+        title={
+          sheet?.mode === "edit"
+            ? "Edit exercise"
+            : sheet?.mode === "library"
+              ? `Add to ${WEEKDAY_LONG[selected]}`
+              : `New exercise · ${WEEKDAY_SHORT[selected]}`
+        }
       >
         {sheet?.mode === "library" ? (
           <LibraryPicker key={`lib-${selected}`} weekday={selected} library={library} onDay={onDay} onDone={closeSheet} />
@@ -128,6 +161,7 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
           />
         ) : null}
       </Sheet>
+      <Toast toast={toast} onDismiss={dismiss} />
     </>
   );
 }
@@ -139,6 +173,7 @@ function RoutineRow({
   isFirst,
   isLast,
   onEdit,
+  onRemoved,
 }: {
   itemId: string;
   exercise: Exercise;
@@ -146,21 +181,20 @@ function RoutineRow({
   isFirst: boolean;
   isLast: boolean;
   onEdit: () => void;
+  onRemoved: () => void;
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
   const run = (fn: () => Promise<{ ok: boolean; message?: string }>) =>
     start(async () => {
-      const res = await fn();
+      const res = await callAction(fn, { ok: false, message: OFFLINE_MESSAGE });
       setError(res.ok ? undefined : res.message);
     });
 
   return (
     <li className={cn("border-b border-line py-3 transition-opacity", pending && "opacity-50")}>
       <div className="flex items-center gap-3">
-        {imageUrl ? (
-          <Image src={imageUrl} alt="" width={48} height={48} unoptimized className="size-12 shrink-0 rounded-[3px] border border-line object-cover" />
-        ) : null}
+        {imageUrl ? <Photo src={imageUrl} size={48} /> : null}
         <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left">
           <span className="block truncate font-semibold">{exercise.name}</span>
           <span className="block truncate text-[13px] text-muted">
@@ -178,7 +212,17 @@ function RoutineRow({
           <IconButton aria-label={`Edit ${exercise.name}`} onClick={onEdit}>
             <PencilIcon size={18} />
           </IconButton>
-          <IconButton aria-label={`Remove ${exercise.name} from this day`} disabled={pending} onClick={() => run(() => removeFromDay(itemId))}>
+          <IconButton
+            aria-label={`Remove ${exercise.name} from this day`}
+            disabled={pending}
+            onClick={() =>
+              run(async () => {
+                const res = await removeFromDay(itemId);
+                if (res.ok) onRemoved();
+                return res;
+              })
+            }
+          >
             <XIcon size={18} />
           </IconButton>
         </div>
@@ -189,7 +233,7 @@ function RoutineRow({
 }
 
 function DayTitleForm({ weekday, title }: { weekday: Weekday; title: string | null }) {
-  const [state, action, pending] = useActionState(saveDayTitle, initialFormState);
+  const [state, action, pending] = useActionState(guardedSaveDayTitle, initialFormState);
   const [value, setValue] = useState(title ?? "");
   // `title` is refreshed from the server after a successful save.
   const dirty = value.trim() !== (title ?? "");
@@ -220,7 +264,7 @@ function DayTitleForm({ weekday, title }: { weekday: Weekday; title: string | nu
 }
 
 function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; library: Exercise[]; onDay: string[]; onDone: () => void }) {
-  const [state, action, pending] = useActionState(addExistingToDay, initialFormState);
+  const [state, action, pending] = useActionState(guardedAddExistingToDay, initialFormState);
   // In the order ticked. Sent as hidden inputs, so ticks hidden by the search still count.
   const [picked, setPicked] = useState<string[]>([]);
   const [query, setQuery] = useState("");

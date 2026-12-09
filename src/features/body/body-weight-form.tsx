@@ -4,7 +4,11 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage, Input } from "@/components/ui/field";
 import { initialFormState } from "@/lib/action-state";
+import { guardForm } from "@/lib/network";
 import { logBodyWeight } from "./actions";
+
+// A lost connection shows a message instead of the error page.
+const guardedLogBodyWeight = guardForm(logBodyWeight);
 
 type Props = {
   today: string;
@@ -15,7 +19,7 @@ type Props = {
 };
 
 export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
-  const [state, action, pending] = useActionState(logBodyWeight, initialFormState);
+  const [state, action, pending] = useActionState(guardedLogBodyWeight, initialFormState);
   const errors = state.fieldErrors ?? {};
   const weightError = errors.weightKg?.[0] ?? errors.date?.[0];
   // Controlled, because React resets uncontrolled fields after every form
@@ -49,11 +53,7 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
             {pending ? "…" : "Log today"}
           </Button>
         </div>
-        {weightError ? (
-          <p className="text-[13px] text-danger">{weightError}</p>
-        ) : (
-          <FormMessage ok={state.ok} message={state.message} />
-        )}
+        {weightError ? <p className="text-[13px] text-danger">{weightError}</p> : <FormMessage ok={state.ok} message={state.message} />}
       </form>
     );
   }

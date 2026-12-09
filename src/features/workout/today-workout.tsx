@@ -9,9 +9,14 @@ import { cn } from "@/components/ui/cn";
 import { Toast, useToast } from "@/components/ui/toast";
 import { todayIn } from "@/lib/dates";
 import { formatKg } from "@/lib/format";
+import { buzz } from "@/lib/haptics";
+import { callAction, OFFLINE_MESSAGE } from "@/lib/network";
+import { useOnline } from "@/lib/use-online";
 import type { SetRow, TodayExercise } from "@/features/dashboard/data";
-import { finishWorkout, saveExerciseSets } from "./actions";
+import { finishWorkout } from "./actions";
+import { EMPTY, onRejected, queueSave, startSync, useUnsynced, type SetPayload, type Unsynced } from "./sync";
 import { useKeyedDebounce } from "./use-debounced-callback";
+import { useWakeLock } from "./use-wake-lock";
 
 const MAX_SETS = 20;
 
@@ -48,10 +53,19 @@ function toPayload(sets: SetRow[]): { ok: true; sets: { weightKg: number; reps: 
   return { ok: true, sets: out };
 }
 
+const fromPayload = (sets: SetPayload[]): SetRow[] =>
+  sets.map((s) => ({ weight: String(s.weightKg), reps: s.reps === null ? "" : String(s.reps), done: s.done }));
+
+/** Wait for the keyboard to finish opening, then keep the field in view. */
+function keepInView(el: HTMLElement) {
+  setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
+}
+
 const allDone = (sets: SetRow[]) => sets.length > 0 && sets.every((s) => s.done);
 const isPr = (sets: SetRow[], bestKg: number | null) => bestKg !== null && sets.some((s) => s.done && (parseWeight(s.weight) ?? 0) > bestKg);
 
 type Props = {
+  userId: string;
   date: string;
   timezone: string;
   title: string;
@@ -60,7 +74,7 @@ type Props = {
   nextStreak: number;
 };
 
-export function TodayWorkout({ date, timezone, title, initial, initiallyFinished, nextStreak }: Props) {
+export function TodayWorkout({ userId, date, timezone, title, initial, initiallyFinished, nextStreak }: Props) {
   const [rows, setRows] = useState(initial);
   const [finished, setFinished] = useState(initiallyFinished);
   const [finishing, setFinishing] = useState(false);
@@ -86,6 +100,47 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
     if (initiallyFinished) setFinished(true);
   }
 
+  // Sets saved on this phone but not yet on the server (e.g. no signal, then
+  // the app was closed) win over the server's copy until they're sent.
+  const unsynced = useUnsynced();
+  // Starts empty so a fresh mount (e.g. picking the same rest-day workout again) adopts them too.
+  const [seenUnsynced, setSeenUnsynced] = useState<Unsynced[]>(EMPTY);
+  if (unsynced !== seenUnsynced) {
+    setSeenUnsynced(unsynced);
+    const waiting = new Map(unsynced.filter((u) => u.date === date && !touched.has(u.exerciseId)).map((u) => [u.exerciseId, u.sets]));
+    if (waiting.size) {
+      setRows((current) =>
+        current.map((r) => {
+          const queued = waiting.get(r.id);
+          if (!queued) return r;
+          const sets = fromPayload(queued);
+          return { ...r, sets, isNewPr: isPr(sets, r.bestKg) };
+        }),
+      );
+      setTouched((prev) => new Set([...prev, ...waiting.keys()]));
+    }
+  }
+  const unsyncedToday = unsynced.some((u) => u.date === date);
+  const online = useOnline();
+
+  // The server refused a save (not a lost connection): say so and reload what's stored.
+  useEffect(
+    () =>
+      onRejected(({ exerciseId, error }) => {
+        setTouched((prev) => {
+          const next = new Set(prev);
+          next.delete(exerciseId);
+          return next;
+        });
+        show({ title: "Not saved", text: error, tone: "error" });
+        router.refresh();
+      }),
+    [show, router],
+  );
+
+  // Keep the screen on between sets while there's a workout to log.
+  useWakeLock(!finished);
+
   // An installed app can stay open past midnight. When it comes back into view
   // on a new day, reload the data; the dashboard remounts this component (keyed
   // by date), so yesterday's rows are never logged against today.
@@ -104,44 +159,14 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
   const doneCount = rows.filter((r) => allDone(r.sets)).length;
   const nextId = rows.find((r) => !allDone(r.sets))?.id;
 
-  // One save per exercise at a time. Changes made while a save is running wait
-  // and go out next, with only the latest sets, so an older save can never land
-  // after a newer one.
-  const inFlight = useRef(new Set<string>());
-  const queued = useRef(new Map<string, { sets: SetRow[]; refresh: boolean }>());
-
+  /** Saved on the phone right away, then sent (see ./sync — survives no signal). */
   function save(exerciseId: string, sets: SetRow[], refresh: boolean) {
     const payload = toPayload(sets);
     if (!payload.ok) {
       show({ title: "Not saved", text: payload.error, tone: "error" });
       return;
     }
-    if (inFlight.current.has(exerciseId)) {
-      const waiting = queued.current.get(exerciseId);
-      queued.current.set(exerciseId, { sets, refresh: refresh || !!waiting?.refresh });
-      return;
-    }
-    inFlight.current.add(exerciseId);
-    void saveExerciseSets({ date, exerciseId, sets: payload.sets, refresh }).then((res) => {
-      inFlight.current.delete(exerciseId);
-      if (!res.ok) {
-        // Drop anything queued and reload what's actually stored.
-        queued.current.delete(exerciseId);
-        setTouched((prev) => {
-          const next = new Set(prev);
-          next.delete(exerciseId);
-          return next;
-        });
-        show({ title: "Not saved", text: res.error, tone: "error" });
-        router.refresh();
-        return;
-      }
-      const next = queued.current.get(exerciseId);
-      if (next) {
-        queued.current.delete(exerciseId);
-        save(exerciseId, next.sets, next.refresh);
-      }
-    });
+    queueSave(date, exerciseId, payload.sets, refresh);
   }
 
   // Latest rows for the debounced save, which runs after renders.
@@ -176,6 +201,7 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
       return;
     }
     draft.cancel(row.id);
+    if (tickChanged) buzz();
     save(row.id, sets, tickChanged);
   }
 
@@ -235,11 +261,17 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
     });
 
   async function finish() {
+    if (!online) return show({ title: "You're offline", text: "Finish when you're back online.", tone: "error" });
+    if (unsyncedToday) {
+      startSync(userId);
+      return show({ title: "Still saving", text: "Your sets are being saved. Try again in a moment.", tone: "error" });
+    }
     setFinishing(true);
-    const res = await finishWorkout({ date, title });
+    const res = await callAction(() => finishWorkout({ date, title }), { ok: false, error: OFFLINE_MESSAGE } as const);
     setFinishing(false);
     if (res.ok) {
       setFinished(true);
+      buzz([20, 60, 20]);
       show({ title: "Workout saved", text: `Streak: ${nextStreak} ${nextStreak === 1 ? "day" : "days"}` });
     } else {
       show({ title: "Not saved", text: res.error, tone: "error" });
@@ -330,6 +362,7 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                           {row.name} set {i + 1} weight in kilograms
                         </span>
                         <input
+                          id={`w-${row.id}-${i}`}
                           type="text"
                           inputMode="decimal"
                           enterKeyHint="next"
@@ -337,7 +370,15 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                           value={s.weight}
                           placeholder="0"
                           onChange={(e) => editSet(row, i, { weight: e.target.value })}
-                          onFocus={(e) => e.target.select()}
+                          onFocus={(e) => {
+                            e.target.select();
+                            keepInView(e.target);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Enter") return;
+                            e.preventDefault();
+                            document.getElementById(`r-${row.id}-${i}`)?.focus();
+                          }}
                           className="h-full w-full min-w-0 bg-transparent px-2.5 text-right font-display text-lg tabular-nums [font-variation-settings:'wdth'_110] focus:outline-none"
                         />
                         <span className="pr-2.5 font-mono text-xs text-muted">kg</span>
@@ -350,14 +391,26 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                           {row.name} set {i + 1} reps
                         </span>
                         <input
+                          id={`r-${row.id}-${i}`}
                           type="text"
                           inputMode="numeric"
-                          enterKeyHint="done"
+                          enterKeyHint={i < row.sets.length - 1 ? "next" : "done"}
                           autoComplete="off"
                           value={s.reps}
                           placeholder={row.repMin === row.repMax ? String(row.repMax) : `${row.repMin}–${row.repMax}`}
                           onChange={(e) => editSet(row, i, { reps: e.target.value.replace(/[^0-9]/g, "") })}
-                          onFocus={(e) => e.target.select()}
+                          onFocus={(e) => {
+                            e.target.select();
+                            keepInView(e.target);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key !== "Enter") return;
+                            e.preventDefault();
+                            // Next set's weight, or close the keyboard after the last set.
+                            const next = document.getElementById(`w-${row.id}-${i + 1}`);
+                            if (next) next.focus();
+                            else e.currentTarget.blur();
+                          }}
                           className="h-full w-full min-w-0 bg-transparent px-2 text-center font-display text-lg tabular-nums placeholder:text-[13px] placeholder:text-muted/70 focus:outline-none"
                         />
                       </label>
@@ -393,7 +446,7 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
       <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-[13px] text-muted">Tap an exercise to log each set, or the circle to tick them all. Everything saves automatically.</p>
         <Button onClick={() => void finish()} disabled={finished || finishing || !anySetDone} className="w-full sm:w-auto">
-          {finished ? "Workout saved ✓" : finishing ? "Saving…" : "Finish workout"}
+          {finished ? "Workout saved ✓" : finishing ? "Saving…" : !online ? "Finish when back online" : "Finish workout"}
         </Button>
       </div>
 
