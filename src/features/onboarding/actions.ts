@@ -3,9 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
+import { todayIn, weekdayOf } from "@/lib/dates";
 import { sameExerciseName } from "@/lib/exercise-name";
 import { requireUser } from "@/lib/supabase/server";
-import { weekdaySchema } from "@/schemas/routine";
+import { getProfile } from "@/services/profile";
 
 const exerciseSchema = z
   .object({
@@ -16,38 +17,32 @@ const exerciseSchema = z
   })
   .refine((e) => e.repMax >= e.repMin);
 
-const planSchema = z
-  .array(
-    z.object({
-      weekday: weekdaySchema,
-      title: z.string().trim().max(40).nullable(),
-      exercises: z.array(exerciseSchema).min(1, "Add at least one exercise to each training day.").max(30, "A day can have up to 30 exercises."),
-    }),
-  )
-  .min(1, "Pick at least one training day.")
-  .max(7);
+const todaySchema = z.object({
+  exercises: z.array(exerciseSchema).min(1, "Pick at least one exercise.").max(30, "A day can have up to 30 exercises."),
+});
 
-export type StarterPlanInput = z.input<typeof planSchema>;
+export type TodayRoutineInput = z.input<typeof todaySchema>;
 
 /**
- * Saves the setup wizard's week: creates the exercises (reusing any the user
- * already has with the same name), names each day and adds the exercises in order.
- * Only for an empty week, so running it twice can't double everything up.
+ * First-login setup: creates the exercises picked for today (reusing any the
+ * user already has with the same name) and adds them, in order, to today's
+ * weekday (in the user's timezone) in the routine. Only for an empty week, so it can't run twice.
  */
-export async function createStarterRoutine(input: StarterPlanInput): Promise<{ ok: true } | { ok: false; error: string }> {
-  const parsed = planSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check your plan and try again." };
-  const days = parsed.data;
-  if (new Set(days.map((d) => d.weekday)).size !== days.length) return { ok: false, error: "Each day can only appear once." };
+export async function createTodayRoutine(input: TodayRoutineInput): Promise<{ ok: true } | { ok: false; error: string }> {
+  const parsed = todaySchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check your exercises and try again." };
+  const { exercises } = parsed.data;
 
   try {
     const { supabase } = await requireUser();
-    const [items, library] = await Promise.all([
+    const [profile, items, library] = await Promise.all([
+      getProfile(),
       supabase.from("routine_items").select("id", { head: true, count: "exact" }),
       supabase.from("exercises").select("id, name"),
     ]);
     if (items.error) throw new Error(items.error.message);
     if (library.error) throw new Error(library.error.message);
+    const weekday = weekdayOf(todayIn(profile.timezone));
     if ((items.count ?? 0) > 0) return { ok: false, error: "Your week is already set up — edit it on the Routine page." };
 
     // One exercise per name: reuse existing ones, create the rest once.
@@ -55,7 +50,7 @@ export async function createStarterRoutine(input: StarterPlanInput): Promise<{ o
     const findId = (name: string) => [...ids.entries()].find(([n]) => sameExerciseName(n, name))?.[1];
     for (const e of library.data) ids.set(e.name, e.id);
     const toCreate: z.infer<typeof exerciseSchema>[] = [];
-    for (const e of days.flatMap((d) => d.exercises)) {
+    for (const e of exercises) {
       if (!findId(e.name) && !toCreate.some((c) => sameExerciseName(c.name, e.name))) toCreate.push(e);
     }
     const created: string[] = [];
@@ -71,32 +66,23 @@ export async function createStarterRoutine(input: StarterPlanInput): Promise<{ o
       }
     }
 
-    // Every chosen day gets this plan's title, or none (clears an old one).
-    const titles = await supabase.from("routine_days").upsert(
-      days.map((d) => ({ weekday: d.weekday, title: d.title })),
-      { onConflict: "user_id,weekday" },
-    );
-    if (titles.error) throw new Error(titles.error.message);
-
-    const rows = days.flatMap((d) => {
-      const seen = new Set<string>();
-      return d.exercises.flatMap((e) => {
-        const id = findId(e.name);
-        if (!id || seen.has(id)) return [];
-        seen.add(id);
-        return [{ weekday: d.weekday, exercise_id: id, position: seen.size - 1 }];
-      });
+    const seen = new Set<string>();
+    const rows = exercises.flatMap((e) => {
+      const id = findId(e.name);
+      if (!id || seen.has(id)) return [];
+      seen.add(id);
+      return [{ weekday, exercise_id: id, position: seen.size - 1 }];
     });
     const { error } = await supabase.from("routine_items").insert(rows);
     if (error) {
-      // Don't leave the exercises behind (e.g. the same plan saved twice at once).
+      // Don't leave the exercises behind (e.g. the same setup saved twice at once).
       if (created.length) await supabase.from("exercises").delete().in("id", created);
       if (error.code === "23505") return { ok: false, error: "Your week is already set up — edit it on the Routine page." };
       throw new Error(error.message);
     }
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login
-    return { ok: false, error: e instanceof Error ? e.message : "Couldn't save your plan. Try again." };
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't save your workout. Try again." };
   }
   revalidatePath("/", "layout");
   return { ok: true };
