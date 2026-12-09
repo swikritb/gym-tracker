@@ -27,8 +27,8 @@ function useIsActive(): IsActive {
   return (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
 }
 
-// Pages with a date in the URL (/day/…) aren't known at build time, so the path
-// is only read inside Suspense; until then the bars show with no tab marked.
+// The path is only read inside Suspense (dynamic pages need it there); until
+// then the bars show with no tab marked.
 function ActiveRail() {
   return <Rail isActive={useIsActive()} />;
 }

@@ -5,7 +5,7 @@ import { applyUpdate, clearAppCaches, registerServiceWorker, useUpdateReady, war
 
 const LAST_USER = "repslift:last-user";
 /** The tabs, so each opens offline even before it's been visited. */
-const PAGES = ["/", "/routine", "/progress", "/body", "/streak", "/profile"];
+const PAGES = ["/", "/routine", "/progress", "/body", "/streak", "/day", "/profile"];
 
 /**
  * App-shell PWA wiring, on every signed-in page: registers the service worker,

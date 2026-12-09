@@ -3,7 +3,7 @@ import { CheckIcon } from "@/components/icons";
 import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { cn } from "@/components/ui/cn";
-import type { DashboardData } from "./data";
+import type { DashboardData } from "@/features/local/derive";
 
 export function WeekStrip({ week }: Pick<DashboardData, "week">) {
   return (
@@ -44,7 +44,7 @@ export function WeekStrip({ week }: Pick<DashboardData, "week">) {
               {/* Earlier days this week open for editing. */}
               {past ? (
                 <Link
-                  href={`/day/${d.date}`}
+                  href={`/day?date=${d.date}`}
                   aria-label={`${d.short}: ${d.label}. Edit what you logged`}
                   className={cn(box, "w-full transition-[border-color,transform] hover:border-accent/60 active:scale-[0.97]")}
                 >

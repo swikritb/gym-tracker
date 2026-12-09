@@ -26,4 +26,6 @@ export type SaveSetsInput = z.infer<typeof saveSetsSchema>;
 export const finishWorkoutSchema = z.object({
   date: dateString,
   title: z.string().max(40).nullable(),
+  /** When Finish was tapped (it may be sent much later, after being offline). */
+  at: z.iso.datetime({ offset: true }).optional(),
 });

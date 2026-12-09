@@ -1,29 +1,38 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { addDays } from "@/lib/dates";
 import { buzz } from "@/lib/haptics";
 import { Field, FormMessage, Input } from "@/components/ui/field";
-import { initialFormState } from "@/lib/action-state";
-import { guardForm } from "@/lib/network";
-import { logBodyWeight } from "./actions";
+import { dispatch } from "@/features/local/store";
+import type { FormState } from "@/lib/action-state";
+import { isValidDate } from "@/lib/dates";
 import { EDIT_WEIGHT_EVENT, type EditWeightDetail } from "./entry-list";
 
-// A lost connection shows a message instead of the error page.
-const guardedLogBodyWeight = guardForm(logBodyWeight);
+/** Same rules as the server (schemas/body-weight), checked here so it works offline. */
+function check(weightText: string, date: string, today: string): { ok: true; weightKg: number } | { ok: false; state: FormState } {
+  const t = weightText.trim().replace(",", ".");
+  const weightKg = Number(t);
+  if (t === "" || !Number.isFinite(weightKg)) return { ok: false, state: { ok: false, fieldErrors: { weightKg: ["Enter your weight in kg"] } } };
+  if (weightKg < 20) return { ok: false, state: { ok: false, fieldErrors: { weightKg: ["Weight must be at least 20 kg"] } } };
+  if (weightKg > 400) return { ok: false, state: { ok: false, fieldErrors: { weightKg: ["Weight must be under 400 kg"] } } };
+  if (!isValidDate(date)) return { ok: false, state: { ok: false, fieldErrors: { date: ["Pick a valid date"] } } };
+  if (date > today) return { ok: false, state: { ok: false, fieldErrors: { date: ["That date is in the future."] } } };
+  return { ok: true, weightKg };
+}
 
 type Props = {
   today: string;
   /** Pre-fills the input so logging is usually one tap. */
   latestKg: number | null;
-  /** Compact = weight only, logged for the server's "today" (dashboard). */
+  /** Compact = weight only, logged for today (dashboard). */
   compact?: boolean;
 };
 
 export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
-  const [state, action, pending] = useActionState(guardedLogBodyWeight, initialFormState);
+  const [state, setState] = useState<FormState>({ ok: true });
   const errors = state.fieldErrors ?? {};
   const weightError = errors.weightKg?.[0] ?? errors.date?.[0];
   // Controlled, because React resets uncontrolled fields after every form
@@ -32,9 +41,16 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
   const [weight, setWeight] = useState(latestKg === null ? "" : String(latestKg));
   const [date, setDate] = useState(today);
 
-  useEffect(() => {
-    if (state.ok && state.message) buzz();
-  }, [state]);
+  /** Saved on the phone at once (shows everywhere), sent when there's signal. */
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const on = compact ? today : date;
+    const result = check(weight, on, today);
+    if (!result.ok) return setState(result.state);
+    dispatch({ t: "bodyWeight", date: on, weightKg: result.weightKg });
+    setState({ ok: true, message: "Saved" });
+    buzz();
+  }
 
   // A history entry was tapped: load it here to change it.
   useEffect(() => {
@@ -53,7 +69,7 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
 
   if (compact) {
     return (
-      <form action={action} className="flex flex-col gap-2">
+      <form onSubmit={submit} noValidate className="flex flex-col gap-2">
         <div className="flex gap-2">
           <label htmlFor="bw-quick" className="sr-only">
             Today’s body weight in kg
@@ -72,8 +88,8 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
             />
             <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-sm text-muted">kg</span>
           </div>
-          <Button type="submit" disabled={pending} className="shrink-0">
-            {pending ? "…" : "Log today"}
+          <Button type="submit" className="shrink-0">
+            Log today
           </Button>
         </div>
         {weightError ? <p className="text-[13px] text-danger">{weightError}</p> : <FormMessage ok={state.ok} message={state.message} />}
@@ -82,7 +98,7 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
   }
 
   return (
-    <form action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start sm:[&>button]:mt-[22px]">
+    <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start sm:[&>button]:mt-[22px]">
       <Field label="Weight (kg)" htmlFor="bw-weight" error={errors.weightKg}>
         <Input
           id="bw-weight"
@@ -118,9 +134,7 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
           ))}
         </div>
       </Field>
-      <Button type="submit" disabled={pending}>
-        {pending ? "Saving…" : "Save"}
-      </Button>
+      <Button type="submit">Save</Button>
       <div className="sm:col-span-3">
         <FormMessage ok={state.ok} message={state.fieldErrors ? undefined : state.message} />
       </div>

@@ -1,39 +1,60 @@
-import type { Metadata } from "next";
+"use client";
+
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
-import { Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo } from "react";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/icons";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { Card } from "@/components/ui/card";
-import { addDays, formatShort, isValidDate, todayIn, WEEKDAY_LONG, WEEKDAY_SHORT, weekdayOf } from "@/lib/dates";
-import { getDayData } from "@/features/day/data";
+import { pastDay } from "@/features/local/derive";
+import { LocalGate, useToday } from "@/features/local/local-gate";
+import type { Replica } from "@/features/local/types";
 import { TodayWorkout } from "@/features/workout/today-workout";
-import { getProfile } from "@/services/profile";
+import { addDays, formatShort, isValidDate, WEEKDAY_LONG, WEEKDAY_SHORT, weekdayOf } from "@/lib/dates";
 import type { Weekday } from "@/types/domain";
 
-export const metadata: Metadata = { title: "Edit day" };
-
-/** Edit what was logged on a past day: sets, weights, reps and ticks. */
-export default function DayPage({ params, searchParams }: PageProps<"/day/[date]">) {
+/**
+ * Edit what was logged on a past day (/day?date=YYYY-MM-DD[&from=weekday]):
+ * sets, weights, reps and ticks. From the phone's copy of the data, so any
+ * day opens offline. The date is in the query, so one cached page serves them all.
+ */
+export function DayView() {
+  const fallback = <PageSkeleton label="Loading day" />;
   return (
-    <Suspense fallback={<PageSkeleton label="Loading day" />}>
-      <Day params={params} searchParams={searchParams} />
+    <Suspense fallback={fallback}>
+      <LocalGate fallback={fallback}>{(r) => <Day replica={r} />}</LocalGate>
     </Suspense>
   );
 }
 
-async function Day({ params, searchParams }: Pick<PageProps<"/day/[date]">, "params" | "searchParams">) {
-  const [{ date }, { from }] = await Promise.all([params, searchParams]);
-  if (!isValidDate(date)) notFound();
-  const profile = await getProfile();
-  const today = todayIn(profile.timezone);
+function Day({ replica }: { replica: Replica }) {
+  const params = useSearchParams();
+  const router = useRouter();
+  const date = params.get("date") ?? "";
+  const from = params.get("from");
+  const today = useToday(replica.profile.timezone);
+  const valid = isValidDate(date);
   // Today is edited on Home; the future can't be logged.
-  if (date >= today) redirect("/");
+  const isPast = valid && date < today;
+  useEffect(() => {
+    if (valid && !isPast) router.replace("/");
+  }, [valid, isPast, router]);
+  const fromWeekday = from !== null && /^[0-6]$/.test(from) ? (Number(from) as Weekday) : undefined;
+  const data = useMemo(() => (isPast ? pastDay(replica, date, fromWeekday) : null), [replica, date, fromWeekday, isPast]);
 
-  const fromWeekday = typeof from === "string" && /^[0-6]$/.test(from) ? (Number(from) as Weekday) : undefined;
-  const data = await getDayData(date, fromWeekday);
+  if (!valid) {
+    return (
+      <Card className="max-w-xl">
+        <p className="font-semibold">That day doesn’t exist</p>
+        <Link href="/" className="mt-3 inline-flex min-h-11 items-center text-sm text-accent underline-offset-4 hover:underline">
+          Back to today
+        </Link>
+      </Card>
+    );
+  }
+  if (!data) return <PageSkeleton label="Loading day" />;
   const next = addDays(date, 1);
-  const nextHref = next === today ? "/" : `/day/${next}`;
+  const nextHref = next === today ? "/" : `/day?date=${next}`;
 
   return (
     <>
@@ -46,7 +67,7 @@ async function Day({ params, searchParams }: Pick<PageProps<"/day/[date]">, "par
         </div>
         <nav aria-label="Other days" className="flex shrink-0 gap-2">
           <Link
-            href={`/day/${addDays(date, -1)}`}
+            href={`/day?date=${addDays(date, -1)}`}
             aria-label="Previous day"
             className="grid size-11 place-items-center rounded-[3px] border border-line-strong transition-transform hover:border-accent active:scale-90"
           >
@@ -67,9 +88,8 @@ async function Day({ params, searchParams }: Pick<PageProps<"/day/[date]">, "par
           <TodayWorkout
             key={`${date}:${fromWeekday ?? ""}`}
             past
-            userId={profile.id}
             date={date}
-            timezone={profile.timezone}
+            timezone={replica.profile.timezone}
             title={data.title}
             initial={data.exercises}
             initiallyFinished={data.finished}
@@ -90,7 +110,7 @@ async function Day({ params, searchParams }: Pick<PageProps<"/day/[date]">, "par
               {data.trainingDays.map((d) => (
                 <Link
                   key={d.weekday}
-                  href={`/day/${date}?from=${d.weekday}`}
+                  href={`/day?date=${date}&from=${d.weekday}`}
                   className="flex min-h-12 items-center gap-2 rounded-[3px] border border-line-strong px-3.5 transition-[border-color,transform] hover:border-accent active:scale-[0.97]"
                 >
                   <span className="font-semibold">{d.title}</span>

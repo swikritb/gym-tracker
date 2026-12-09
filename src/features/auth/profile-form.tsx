@@ -5,13 +5,20 @@ import { Button } from "@/components/ui/button";
 import { Field, FormMessage, Input, inputClass } from "@/components/ui/field";
 import { initialFormState } from "@/lib/action-state";
 import { guardForm } from "@/lib/network";
+import { refresh } from "@/features/local/store";
 import { updateProfile } from "./actions";
 
 // A lost connection shows a message instead of the error page.
 const guardedUpdateProfile = guardForm(updateProfile);
+// The screens read the name and timezone from the phone's copy: get it fresh at once.
+const saveProfile: typeof guardedUpdateProfile = async (prev, data) => {
+  const result = await guardedUpdateProfile(prev, data);
+  if (result.ok) await refresh(true);
+  return result;
+};
 
 export function ProfileForm({ displayName, timezone, timezones }: { displayName: string; timezone: string; timezones: string[] }) {
-  const [state, action, pending] = useActionState(guardedUpdateProfile, initialFormState);
+  const [state, action, pending] = useActionState(saveProfile, initialFormState);
   const [tz, setTz] = useState(timezone);
   const errors = state.fieldErrors ?? {};
   const options = timezones.includes(tz) ? timezones : [tz, ...timezones];

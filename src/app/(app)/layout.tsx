@@ -26,7 +26,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Starts syncing sets saved offline, on every app page (not just Home). */
+/** Starts the phone's data store (offline use, queued changes) on every app page. */
 async function Sync() {
   const { userId } = await requireUser();
   return (

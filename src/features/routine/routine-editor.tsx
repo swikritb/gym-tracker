@@ -1,27 +1,22 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useRef, useState, useTransition, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { GripIcon, PencilIcon, PlusIcon, XIcon } from "@/components/icons";
 import { Button, IconButton } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/components/ui/cn";
-import { FormMessage, inputClass } from "@/components/ui/field";
+import { inputClass } from "@/components/ui/field";
 import { Photo } from "@/components/ui/photo";
 import { Sheet } from "@/components/ui/sheet";
 import { Toast, useToast } from "@/components/ui/toast";
-import { initialFormState } from "@/lib/action-state";
-import { callAction, guardForm, OFFLINE_MESSAGE } from "@/lib/network";
 import { WEEKDAY_LONG, WEEKDAY_SHORT } from "@/lib/dates";
 import { formatTarget } from "@/lib/format";
 import { buzz } from "@/lib/haptics";
-import type { RoutineDayWithItems } from "@/services/routine";
+import type { RoutineDayWithItems } from "@/features/local/types";
 import type { Exercise, Weekday } from "@/types/domain";
-import { addExistingToDay, removeFromDay, reorderDay, restoreToDay, saveDayTitle } from "./actions";
+import { dispatch } from "@/features/local/store";
+import { uuid } from "@/lib/uuid";
 import { ExerciseForm } from "./exercise-form";
-
-// A lost connection shows a message instead of the error page.
-const guardedSaveDayTitle = guardForm(saveDayTitle);
-const guardedAddExistingToDay = guardForm(addExistingToDay);
 
 type SheetState = { mode: "new" } | { mode: "edit"; exercise: Exercise } | { mode: "library" } | null;
 
@@ -46,13 +41,7 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
       tone: "done",
       action: {
         label: "Undo",
-        onClick: async () => {
-          const res = await callAction(() => restoreToDay({ weekday, exerciseId: exercise.id, index }), { ok: false, message: OFFLINE_MESSAGE }).catch(() => ({
-            ok: false,
-            message: "Try again.",
-          }));
-          if (!res.ok) show({ title: "Couldn't undo", text: res.message ?? "Try again.", tone: "error" });
-        },
+        onClick: () => dispatch({ t: "restoreItem", weekday, exerciseId: exercise.id, index, itemId: uuid() }),
       },
     });
   }
@@ -184,38 +173,32 @@ function DayList({
   onRemoved: (exercise: Exercise, index: number) => void;
 }) {
   const [items, setItems] = useState(initial);
-  // New order from the server (after a save, add or remove): show it. Not a remount,
-  // so a focused grip keeps focus between arrow-key moves.
-  const [base, setBase] = useState(initial);
-  if (initial !== base) {
-    setBase(initial);
+  const [drag, setDragState] = useState<Drag | null>(null);
+  // A changed list (a save, add, remove, or the server's version): show it. Not a
+  // remount, so a focused grip keeps focus between arrow-key moves. Compared by
+  // content (the store hands out new arrays on every update), and never mid-drag.
+  const sig = initial.map((i) => `${i.itemId}:${i.exercise.id}:${i.exercise.name}:${i.exercise.imagePath ?? ""}:${i.exercise.targetSets}`).join("|");
+  const [base, setBase] = useState(sig);
+  if (sig !== base && !drag) {
+    setBase(sig);
     setItems(initial);
   }
-  const [drag, setDragState] = useState<Drag | null>(null);
   // Mirrored in a ref: a fast flick's move/release can arrive before React re-renders.
   const dragRef = useRef<Drag | null>(null);
   const setDrag = (d: Drag | null) => {
     dragRef.current = d;
     setDragState(d);
   };
-  const [saving, start] = useTransition();
-  const [error, setError] = useState<string>();
   const rows = useRef<(HTMLLIElement | null)[]>([]);
   // Measured at pick-up: where each row sits on the page.
   const geo = useRef<{ tops: number[]; heights: number[]; startY: number; startScroll: number; pointerY: number; moved: boolean } | null>(null);
   const frame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
+  /** Shown at once and saved on the phone, then sent (works offline). */
   function save(next: Item[]) {
     setItems(next);
-    setError(undefined);
-    start(async () => {
-      const res = await callAction(() => reorderDay({ weekday, ids: next.map((i) => i.itemId) }), { ok: false, message: OFFLINE_MESSAGE });
-      if (!res.ok) {
-        setItems(base); // back to the saved order
-        setError(res.message ?? "Couldn't save the order.");
-      }
-    });
+    dispatch({ t: "reorder", weekday, itemIds: next.map((i) => i.itemId) });
   }
 
   /** Recomputes the dragged row's offset and the slot it's over. */
@@ -232,7 +215,7 @@ function DayList({
   }
 
   const onDown = (e: PointerEvent<HTMLButtonElement>, index: number) => {
-    if (saving || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     e.preventDefault();
     try {
       e.currentTarget.setPointerCapture(e.pointerId); // keep getting moves when the finger leaves the grip
@@ -294,7 +277,6 @@ function DayList({
     const to = e.key === "ArrowUp" ? index - 1 : e.key === "ArrowDown" ? index + 1 : -1;
     if (to < 0 || to >= items.length) return;
     e.preventDefault();
-    if (saving) return; // one save at a time, so positions never mix
     const next = [...items];
     [next[index], next[to]] = [next[to]!, next[index]!];
     save(next);
@@ -345,7 +327,6 @@ function DayList({
           );
         })}
       </ol>
-      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
     </>
   );
 }
@@ -380,21 +361,12 @@ function RoutineRow({
   onEdit: () => void;
   onRemoved: () => void;
 }) {
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string>();
-  const run = (fn: () => Promise<{ ok: boolean; message?: string }>) =>
-    start(async () => {
-      const res = await callAction(fn, { ok: false, message: OFFLINE_MESSAGE });
-      setError(res.ok ? undefined : res.message);
-    });
-
   return (
     <li
       ref={ref}
       style={style}
       className={cn(
         "relative border-b border-line bg-surface-solid py-3 transition-opacity",
-        pending && "opacity-50",
         dragging && "z-10 rounded-[3px] border border-accent shadow-[0_12px_40px_-12px_rgba(0,0,0,0.8)]",
       )}
     >
@@ -428,33 +400,35 @@ function RoutineRow({
           </IconButton>
           <IconButton
             aria-label={`Remove ${exercise.name} from this day`}
-            disabled={pending}
-            onClick={() =>
-              run(async () => {
-                const res = await removeFromDay(itemId);
-                if (res.ok) onRemoved();
-                return res;
-              })
-            }
+            onClick={() => {
+              dispatch({ t: "removeItem", itemId });
+              onRemoved();
+            }}
           >
             <XIcon size={18} />
           </IconButton>
         </div>
       </div>
-      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
     </li>
   );
 }
 
 function DayTitleForm({ weekday, title }: { weekday: Weekday; title: string | null }) {
-  const [state, action, pending] = useActionState(guardedSaveDayTitle, initialFormState);
   const [value, setValue] = useState(title ?? "");
-  // `title` is refreshed from the server after a successful save.
+  // `title` follows the phone's copy, so it matches as soon as this is saved.
   const dirty = value.trim() !== (title ?? "");
 
   return (
-    <form action={action} className="mb-3 flex flex-wrap gap-2">
-      <input type="hidden" name="weekday" value={weekday} />
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const t = value.trim();
+        dispatch({ t: "dayTitle", weekday, title: t === "" ? null : t });
+        setValue(t);
+        (document.activeElement as HTMLElement | null)?.blur(); // close the keyboard
+      }}
+      className="mb-3 flex flex-wrap gap-2"
+    >
       <label htmlFor="day-title" className="sr-only">
         Day name
       </label>
@@ -472,27 +446,18 @@ function DayTitleForm({ weekday, title }: { weekday: Weekday; title: string | nu
         className={cn(inputClass, "min-w-0 flex-1")}
       />
       {dirty && (
-        <Button type="submit" variant="ghost" disabled={pending} className="shrink-0">
-          {pending ? "…" : "Save"}
+        <Button type="submit" variant="ghost" className="shrink-0">
+          Save
         </Button>
-      )}
-      {!state.ok && state.message && (
-        <div className="basis-full">
-          <FormMessage ok={false} message={state.message} />
-        </div>
       )}
     </form>
   );
 }
 
 function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; library: Exercise[]; onDay: string[]; onDone: () => void }) {
-  const [state, action, pending] = useActionState(guardedAddExistingToDay, initialFormState);
-  // In the order ticked. Sent as hidden inputs, so ticks hidden by the search still count.
+  // In the order ticked (ticks hidden by the search still count).
   const [picked, setPicked] = useState<string[]>([]);
   const [query, setQuery] = useState("");
-  useEffect(() => {
-    if (state.ok) onDone();
-  }, [state, onDone]);
 
   const already = new Set(onDay);
   const q = query.trim().toLowerCase();
@@ -507,11 +472,16 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
     return <p className="pb-2 text-sm text-muted">Every exercise you have is already on {WEEKDAY_LONG[weekday]}.</p>;
   }
   return (
-    <form action={action} className="flex flex-col gap-4">
-      <input type="hidden" name="weekday" value={weekday} />
-      {picked.map((id) => (
-        <input key={id} type="hidden" name="exerciseId" value={id} />
-      ))}
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (picked.length === 0) return;
+        // Ids made here, so later changes (offline too) can refer to these items.
+        dispatch({ t: "addItems", weekday, items: picked.map((exerciseId) => ({ itemId: uuid(), exerciseId })) });
+        onDone();
+      }}
+      className="flex flex-col gap-4"
+    >
       {library.length > 8 && (
         // Stays just under the sheet's title while the list scrolls.
         <div className="sticky top-(--sheet-head) z-10 -mx-5 -mt-4 bg-surface-solid px-5 pt-4 pb-1">
@@ -557,11 +527,10 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
         })}
         {shown.length === 0 && <p className="py-3 text-center text-sm text-muted">No exercises match “{query}”.</p>}
       </fieldset>
-      <FormMessage ok={state.ok} message={state.ok ? undefined : state.message} />
       {/* Solid footer pinned to the bottom of the sheet, so the list never shows through the (dimmed) button. */}
       <div className="sticky bottom-0 z-10 -mx-5 -mb-[calc(1.25rem+env(safe-area-inset-bottom))] border-t border-line bg-surface-solid px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
-        <Button type="submit" disabled={pending || picked.length === 0} className="w-full">
-          {pending ? "Adding…" : picked.length === 0 ? "Pick exercises to add" : `Add ${picked.length} ${picked.length === 1 ? "exercise" : "exercises"}`}
+        <Button type="submit" disabled={picked.length === 0} className="w-full">
+          {picked.length === 0 ? "Pick exercises to add" : `Add ${picked.length} ${picked.length === 1 ? "exercise" : "exercises"}`}
         </Button>
       </div>
     </form>

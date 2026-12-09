@@ -3,7 +3,7 @@ import { FlameIcon } from "@/components/icons";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/components/ui/cn";
 import { CountUp } from "@/components/ui/count-up";
-import type { DashboardData } from "@/features/dashboard/data";
+import type { DashboardData } from "@/features/local/derive";
 import type { DayStatus } from "@/types/domain";
 
 export const STATUS_CELL: Record<DayStatus, string> = {

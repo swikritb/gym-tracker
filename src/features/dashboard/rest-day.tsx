@@ -5,10 +5,9 @@ import { ChevronRightIcon, ShieldIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { TodayWorkout } from "@/features/workout/today-workout";
 import type { Weekday } from "@/types/domain";
-import type { DashboardData } from "./data";
+import type { DashboardData } from "@/features/local/derive";
 
 type Props = {
-  userId: string;
   date: string;
   timezone: string;
   options: DashboardData["restOptions"];
@@ -19,7 +18,7 @@ type Props = {
 };
 
 /** Rest day, with the option to do one of the week's workouts today anyway. */
-export function RestDay({ userId, date, timezone, options, initialPick, finished, nextStreak, next }: Props) {
+export function RestDay({ date, timezone, options, initialPick, finished, nextStreak, next }: Props) {
   const [pick, setPick] = useState<Weekday | null>(initialPick);
   const [choosing, setChoosing] = useState(false);
   const chosen = options.find((o) => o.weekday === pick);
@@ -29,7 +28,6 @@ export function RestDay({ userId, date, timezone, options, initialPick, finished
       <>
         <TodayWorkout
           key={`${date}-${chosen.weekday}`}
-          userId={userId}
           date={date}
           timezone={timezone}
           title={chosen.title}

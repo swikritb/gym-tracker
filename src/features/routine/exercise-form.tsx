@@ -14,7 +14,9 @@ import type { Exercise, Weekday } from "@/types/domain";
 import { WEEKDAY_LONG } from "@/lib/dates";
 import { sameExerciseName, similarExercises } from "@/lib/exercise-name";
 import { formatTarget } from "@/lib/format";
-import { addExistingToDay, deleteExercise, saveExercise } from "./actions";
+import { dispatch, refresh } from "@/features/local/store";
+import { uuid } from "@/lib/uuid";
+import { deleteExercise, saveExercise } from "./actions";
 
 // A lost connection shows a message instead of the error page.
 const guardedSaveExercise = guardForm(saveExercise);
@@ -44,10 +46,8 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => () => void (picked && URL.revokeObjectURL(picked.url)), [picked]);
   const [name, setName] = useState(exercise?.name ?? "");
-  const [adding, startAdding] = useTransition();
-  const [addError, setAddError] = useState<string>();
   const errors = state.fieldErrors ?? {};
-  const busy = pending || preparing || adding;
+  const busy = pending || preparing;
 
   // One exercise per name, so history and PRs never split in two.
   const others = library.filter((e) => e.id !== exercise?.id);
@@ -56,16 +56,10 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
   const duplicate = renamed ? others.find((e) => sameExerciseName(e.name, name)) : undefined;
   const similar = duplicate ? [] : similarExercises(others, name);
 
+  /** Already in the library: just put it on this day (works offline). */
   function addExisting(id: string) {
-    setAddError(undefined);
-    const fd = new FormData();
-    fd.set("weekday", String(weekday));
-    fd.append("exerciseId", id);
-    startAdding(async () => {
-      const res = await callAction(() => addExistingToDay(initialFormState, fd), { ok: false, message: OFFLINE_MESSAGE });
-      if (res.ok) onDone();
-      else setAddError(res.message);
-    });
+    dispatch({ t: "addItems", weekday, items: [{ itemId: uuid(), exerciseId: id }] });
+    onDone();
   }
 
   // Shrink the photo before upload so it never hits the request size limit
@@ -91,7 +85,11 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
   }
 
   useEffect(() => {
-    if (state.ok) onDone();
+    // New or changed exercises (with photos) are saved on the server directly; then the phone's copy is updated.
+    if (state.ok) {
+      void refresh(true);
+      onDone();
+    }
   }, [state, onDone]);
 
   function onDelete() {
@@ -99,8 +97,10 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
     if (!window.confirm(`Delete “${exercise.name}” from every day? Its logged history will be deleted too.`)) return;
     startDelete(async () => {
       const res = await callAction(() => deleteExercise(exercise.id), { ok: false, message: OFFLINE_MESSAGE });
-      if (res.ok) onDone();
-      else setDeleteError(res.message);
+      if (res.ok) {
+        void refresh(true);
+        onDone();
+      } else setDeleteError(res.message);
     });
   }
 
@@ -138,10 +138,9 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
             <p className="mt-1 text-[13px] text-muted">It’s already on {WEEKDAY_LONG[weekday]}.</p>
           ) : (
             <Button variant="ghost" onClick={() => addExisting(duplicate.id)} disabled={busy} className="mt-2.5 min-h-10 w-full sm:w-auto">
-              {adding ? "Adding…" : `Add it to ${WEEKDAY_LONG[weekday]}`}
+              {`Add it to ${WEEKDAY_LONG[weekday]}`}
             </Button>
           )}
-          {addError && <p className="mt-2 text-[13px] text-danger">{addError}</p>}
         </div>
       )}
       {!exercise && similar.length > 0 && <p className="-mt-2 text-[13px] text-muted">Similar: {similar.map((e) => e.name).join(", ")}</p>}

@@ -14,6 +14,7 @@ import { normalizeExerciseName, sameExerciseName } from "@/lib/exercise-name";
 import { formatTarget } from "@/lib/format";
 import { callAction, OFFLINE_MESSAGE } from "@/lib/network";
 import type { Weekday } from "@/types/domain";
+import { refresh } from "@/features/local/store";
 import { createTodayRoutine } from "./actions";
 
 const MAX_EXERCISES = 30;
@@ -56,6 +57,7 @@ export function TodaySetup({ firstName, weekday }: { firstName: string | null; w
     startSaving(async () => {
       const res = await callAction(() => createTodayRoutine({ exercises: chosen }), { ok: false, error: OFFLINE_MESSAGE } as const);
       if (res.ok) {
+        await refresh(true); // Home shows the new routine straight away
         router.replace("/");
         return; // stay locked while leaving the page
       }
