@@ -23,8 +23,14 @@ function loggedSets(log: DayLog["logs"][number], targetSets: number): SetRow[] {
 export async function getDayData(date: DateString, from?: Weekday) {
   const [log, routine, library] = await Promise.all([getDayLog(date), getRoutine(), getExercises()]);
   const byId = new Map(library.map((e) => [e.id, e]));
-  const day = routine[from ?? weekdayOf(date)]!;
   const logged = new Map(log.logs.map((l) => [l.exerciseId, l]));
+  // Which plan this day followed: the one asked for, else the routine day that
+  // shares the most exercises with what was logged (a rest day trained anyway),
+  // else that weekday's own plan.
+  const own = routine[weekdayOf(date)]!;
+  const overlap = (d: (typeof routine)[number]) => d.exercises.filter((e) => logged.has(e.id)).length;
+  const best = routine.reduce((a, b) => (overlap(b) > overlap(a) ? b : a), own);
+  const day = from !== undefined ? routine[from]! : best;
   // Plan order first, then anything else that was logged.
   const ids = [...new Set([...day.exercises.map((e) => e.id), ...log.logs.map((l) => l.exerciseId)])];
 

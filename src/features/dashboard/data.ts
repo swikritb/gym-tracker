@@ -76,10 +76,7 @@ export async function getDashboardData() {
       const log = todayLogs.get(e.id);
       const lastKg = stats.lastBefore.get(e.id) ?? null;
       const bestKg = stats.bestBefore.get(e.id) ?? null;
-      let sets = initialSets(e.targetSets, log, stats.lastSessions.get(e.id));
-      // Never a real weight on this exercise: a past "0" was almost always a
-      // blank ticked by mistake, so start empty (0 is still one tap to type).
-      if (!log && !bestKg) sets = sets.map((s) => (s.weight === "0" ? { ...s, weight: "" } : s));
+      const sets = initialSets(e.targetSets, log, stats.lastSessions.get(e.id));
       return {
         id: e.id,
         name: e.name,

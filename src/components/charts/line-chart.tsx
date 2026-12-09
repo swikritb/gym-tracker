@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { cn } from "@/components/ui/cn";
 import { formatKg } from "@/lib/format";
 
 /** `detail` is extra text for the tooltip, e.g. "× 8 reps". */
@@ -19,17 +20,18 @@ const heightFor = (w: number) => Math.round(Math.min(240, Math.max(160, w * 0.33
 export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint[]; highlight: number; ariaLabel: string }) {
   const [active, setActive] = useState<number | null>(null);
   // Drawn at its real pixel width (measured), so the height stays fixed and dots stay round.
-  const plot = useRef<HTMLDivElement>(null);
-  const [W, setW] = useState(640);
+  // A callback ref, so it's measured whenever the plot appears (also after starting empty).
+  const [plot, setPlot] = useState<HTMLDivElement | null>(null);
+  const [measured, setMeasured] = useState<number | null>(null);
   useEffect(() => {
-    const el = plot.current;
-    if (!el) return;
+    if (!plot) return;
     const ro = new ResizeObserver(([entry]) => {
-      if (entry) setW(Math.max(120, Math.round(entry.contentRect.width)));
+      if (entry) setMeasured(Math.max(120, Math.round(entry.contentRect.width)));
     });
-    ro.observe(el);
+    ro.observe(plot);
     return () => ro.disconnect();
-  }, []);
+  }, [plot]);
+  const W = measured ?? 640;
   const H = heightFor(W);
   const BOTTOM = H - 12;
   if (points.length === 0) return null;
@@ -66,7 +68,11 @@ export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint
   return (
     <div className="grid grid-cols-[34px_minmax(0,1fr)] gap-2">
       {/* Each label sits on its gridline. */}
-      <div className="relative text-right font-mono text-[10.5px] text-muted" style={{ height: H }} aria-hidden="true">
+      <div
+        className={cn("relative text-right font-mono text-[10.5px] text-muted transition-opacity", measured === null && "opacity-0")}
+        style={{ height: H }}
+        aria-hidden="true"
+      >
         {ticks.map((t, i) => (
           <span key={i} className="absolute right-0 -translate-y-1/2 leading-none" style={{ top: gridY[i] }}>
             {formatKg(t)}
@@ -74,7 +80,7 @@ export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint
         ))}
       </div>
       <div
-        ref={plot}
+        ref={setPlot}
         className="relative touch-pan-y outline-none select-none focus-visible:ring-1 focus-visible:ring-accent/60"
         tabIndex={0}
         aria-label={`${ariaLabel}. Use the left and right arrow keys to read each point.`}

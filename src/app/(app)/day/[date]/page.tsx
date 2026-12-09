@@ -82,8 +82,8 @@ async function Day({ params, searchParams }: Pick<PageProps<"/day/[date]">, "par
                 Nothing logged
               </h2>
               <p className="mt-1 text-sm text-muted">
-                {WEEKDAY_LONG[weekdayOf(date)]} was a rest day.
-                {data.trainingDays.length > 0 ? " Trained anyway? Pick the workout you did:" : " Add exercises in Routine to log a workout."}
+                Nothing was logged on {WEEKDAY_LONG[weekdayOf(date)]}.
+                {data.trainingDays.length > 0 ? " Trained? Pick the workout you did:" : " Add exercises in Routine to log a workout."}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">

@@ -59,6 +59,8 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
   }
   const day = routine[selected]!;
   const isRest = day.items.length === 0;
+  // Only meaningful with 2+ exercises; never strands a day without its ✕ buttons.
+  const reordering = reorder && day.items.length > 1;
   const onDay = day.items.map((i) => i.exercise.id);
 
   return (
@@ -75,7 +77,10 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
               type="button"
               aria-selected={active}
               aria-controls="day-panel"
-              onClick={() => setSelected(d.weekday)}
+              onClick={() => {
+                setSelected(d.weekday);
+                setReorder(false);
+              }}
               className={cn(
                 "relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-[3px] border px-0.5 transition-colors",
                 active ? "border-accent bg-accent/10" : "border-line bg-surface-solid/50 hover:border-line-strong",
@@ -104,13 +109,13 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
             <button
               type="button"
               onClick={() => setReorder((r) => !r)}
-              aria-pressed={reorder}
+              aria-pressed={reordering}
               className={cn(
                 "inline-flex min-h-11 items-center rounded-[3px] border px-3.5 text-[13px] font-semibold transition-[color,background-color,transform] active:scale-95 sm:hidden",
-                reorder ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted",
+                reordering ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted",
               )}
             >
-              {reorder ? "Done" : "Reorder"}
+              {reordering ? "Done" : "Reorder"}
             </button>
           )}
         </div>
@@ -132,7 +137,7 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
                 imageUrl={item.exercise.imagePath ? imageUrls[item.exercise.imagePath] : undefined}
                 isFirst={index === 0}
                 isLast={index === day.items.length - 1}
-                reorder={reorder}
+                reorder={reordering}
                 onEdit={() => setSheet({ mode: "edit", exercise: item.exercise })}
                 onRemoved={() => removed(selected, item.exercise, index)}
               />
@@ -313,9 +318,9 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
   const already = new Set(onDay);
   const q = query.trim().toLowerCase();
   // Ones already on the day go last: they can't be picked.
-  const shown = (q ? library.filter((e) => e.name.toLowerCase().includes(q)) : library).toSorted(
-    (a, b) => Number(already.has(a.id)) - Number(already.has(b.id)),
-  );
+  const shown = (q ? library.filter((e) => e.name.toLowerCase().includes(q)) : library)
+    .slice()
+    .sort((a, b) => Number(already.has(a.id)) - Number(already.has(b.id)));
   const addable = library.filter((e) => !already.has(e.id)).length;
   const toggle = (id: string) => setPicked((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
 
