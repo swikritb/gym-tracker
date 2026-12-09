@@ -3,6 +3,7 @@ import { BottomNav, SideRail } from "@/components/layout/nav";
 import { requireUser } from "@/lib/supabase/server";
 import { KeyboardWatcher } from "@/components/layout/keyboard-watcher";
 import { PullToRefresh } from "@/components/layout/pull-to-refresh";
+import { PwaManager } from "@/features/pwa/pwa-manager";
 import { SyncStatus } from "@/features/workout/sync-status";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -28,5 +29,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 /** Starts syncing sets saved offline, on every app page (not just Home). */
 async function Sync() {
   const { userId } = await requireUser();
-  return <SyncStatus userId={userId} />;
+  return (
+    <>
+      <SyncStatus userId={userId} />
+      <PwaManager userId={userId} />
+    </>
+  );
 }

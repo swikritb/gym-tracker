@@ -7,6 +7,7 @@ import { BodyWeightCard } from "@/features/body/body-weight-card";
 import { ProgressCard } from "@/features/progress/progress-card";
 import { StreakCard } from "@/features/streak/streak-card";
 import { TodayWorkout } from "@/features/workout/today-workout";
+import { InstallCard } from "@/features/pwa/install-card";
 import { getDashboardData } from "./data";
 import { RecentPRs } from "./recent-prs";
 import { RestDay } from "./rest-day";
@@ -62,6 +63,7 @@ export async function Dashboard() {
             />
           )}
         </Card>
+        <InstallCard variant="banner" />
         <div className="grid gap-4 md:col-span-12 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1 lg:content-start">
           <StreakCard streak={data.streak} strip={data.strip} />
           <BodyWeightCard stats={data.bodyWeight} today={data.today} />

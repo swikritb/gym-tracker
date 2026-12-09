@@ -4,9 +4,11 @@ import { Suspense } from "react";
 import { ChevronRightIcon, FlameIcon, ShieldIcon } from "@/components/icons";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageSkeleton } from "@/components/layout/page-skeleton";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { signOut } from "@/features/auth/actions";
+import { InstallCard } from "@/features/pwa/install-card";
+import { NotifySetting } from "@/features/pwa/notify-setting";
+import { SignOutButton } from "@/features/pwa/sign-out-button";
 import { ProfileForm } from "@/features/auth/profile-form";
 import { isAdmin } from "@/services/admin";
 import { getProfile } from "@/services/profile";
@@ -53,10 +55,13 @@ async function Profile() {
           </Link>
         )}
       </Card>
+      {/* Install + alerts; each hides itself where it doesn't apply. */}
+      <Card className="flex flex-col gap-5 empty:hidden">
+        <InstallCard variant="row" />
+        <NotifySetting />
+      </Card>
       <form action={signOut}>
-        <Button type="submit" variant="ghost" className="w-full sm:w-auto">
-          Sign out
-        </Button>
+        <SignOutButton />
       </form>
     </div>
   );

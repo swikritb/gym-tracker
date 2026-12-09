@@ -12,6 +12,7 @@ import { todayIn } from "@/lib/dates";
 import { formatKg } from "@/lib/format";
 import { buzz } from "@/lib/haptics";
 import { callAction, OFFLINE_MESSAGE } from "@/lib/network";
+import { notifyIfHidden } from "@/lib/pwa";
 import { useOnline } from "@/lib/use-online";
 import type { SetRow, TodayExercise } from "@/features/dashboard/data";
 import { finishWorkout } from "./actions";
@@ -345,6 +346,8 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
     if (skipped) return;
     buzz([200, 100, 200]);
     show({ title: "Rest over", text: "Time for the next set", tone: "done" });
+    // Phone locked or in another app: a system notification (if turned on in Profile).
+    void notifyIfHidden("Rest over", "Time for the next set");
   }
   const pct = rows.length ? Math.round((doneCount / rows.length) * 100) : 0;
 
