@@ -23,7 +23,8 @@ export function useToast(timeout = 3200) {
     (message: ToastMessage) => {
       if (timer.current) clearTimeout(timer.current);
       setToast(message);
-      buzz(message.tone === "error" ? [30, 50, 30] : message.tone === "done" ? 10 : [15, 40, 15]);
+      // Errors buzz; anything else is buzzed by the action that caused it, if at all.
+      if (message.tone === "error") buzz([30, 50, 30]);
       timer.current = setTimeout(() => setToast(null), message.action ? Math.max(timeout, 6000) : timeout);
     },
     [timeout],

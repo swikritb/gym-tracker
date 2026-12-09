@@ -5,8 +5,7 @@ import type { Weekday } from "@/types/domain";
 
 // Week of Mon 2026-11-30. Rest days: Wednesday (2) and Sunday (6).
 const restWeekdays = new Set<Weekday>([2, 6]);
-const run = (trained: string[], today: string, startDate = "2026-11-01") =>
-  computeStreak({ trainedDates: new Set(trained), restWeekdays, startDate, today });
+const run = (trained: string[], today: string, startDate = "2026-11-01") => computeStreak({ trainedDates: new Set(trained), restWeekdays, startDate, today });
 
 test("a scheduled rest day keeps the streak alive", () => {
   // Mon ✓ Tue ✓ Wed rest Thu ✓ Fri ✓

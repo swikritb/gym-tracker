@@ -37,10 +37,12 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
   const [deleteError, setDeleteError] = useState<string>();
   const [preparing, setPreparing] = useState(false);
   const [photoError, setPhotoError] = useState<string>();
-  // Preview of a newly picked photo (object URL), before it's uploaded.
-  const [picked, setPicked] = useState<string | null>(null);
+  // A newly picked photo and its preview. Kept here rather than read from the
+  // file input: React empties the form's fields after every submit, even a
+  // failed one, so the input alone would lose the photo while it still showed.
+  const [picked, setPicked] = useState<{ file: File; url: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  useEffect(() => () => void (picked && URL.revokeObjectURL(picked)), [picked]);
+  useEffect(() => () => void (picked && URL.revokeObjectURL(picked.url)), [picked]);
   const [name, setName] = useState(exercise?.name ?? "");
   const [adding, startAdding] = useTransition();
   const [addError, setAddError] = useState<string>();
@@ -70,8 +72,8 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
   // (which would fail before the server could return a friendly error).
   async function submit(formData: FormData) {
     setPhotoError(undefined);
-    const image = formData.get("image");
-    if (image instanceof File && image.size > 0) {
+    const image = picked?.file;
+    if (image && image.size > 0) {
       if (!(IMAGE_TYPES as readonly string[]).includes(image.type)) {
         setPhotoError("Photo must be a JPG, PNG or WebP.");
         return;
@@ -204,7 +206,7 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
         <div className="flex items-center gap-3">
           {picked ? (
             // eslint-disable-next-line @next/next/no-img-element -- local preview of a picked file
-            <img src={picked} alt="" className="size-16 shrink-0 rounded-[3px] border border-line-strong object-cover" />
+            <img src={picked.url} alt="" className="size-16 shrink-0 rounded-[3px] border border-line-strong object-cover" />
           ) : imageUrl && !removeImage ? (
             <Photo src={imageUrl} size={64} />
           ) : (
@@ -221,14 +223,13 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
               <input
                 ref={fileRef}
                 id="ex-image"
-                name="image"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 className="sr-only"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   setPhotoError(undefined);
-                  setPicked(file ? URL.createObjectURL(file) : null);
+                  setPicked(file ? { file, url: URL.createObjectURL(file) } : null);
                   if (file) setRemoveImage(false); // a new photo replaces the old one
                 }}
               />

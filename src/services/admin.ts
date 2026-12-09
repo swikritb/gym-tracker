@@ -44,18 +44,16 @@ export async function getAdminData() {
       workouts7d: Number(overview.data.workouts_7d),
       disabledUsers: Number(overview.data.disabled_users),
     },
-    users: users.data.map(
-      (u): AdminUser => ({
-        id: u.id,
-        email: u.email,
-        displayName: u.display_name,
-        isAdmin: u.is_admin,
-        createdAt: u.created_at,
-        lastSignInAt: u.last_sign_in_at,
-        disabled: u.disabled,
-        workouts: Number(u.workouts),
-        lastWorkoutOn: u.last_workout_on,
-      }),
-    ),
+    users: users.data.map((u): AdminUser => ({
+      id: u.id,
+      email: u.email,
+      displayName: u.display_name,
+      isAdmin: u.is_admin,
+      createdAt: u.created_at,
+      lastSignInAt: u.last_sign_in_at,
+      disabled: u.disabled,
+      workouts: Number(u.workouts),
+      lastWorkoutOn: u.last_workout_on,
+    })),
   };
 }

@@ -24,8 +24,12 @@ const MAX_SETS = 20;
 const STEP_KG = 2.5;
 /** Rest between sets, started by each tick. */
 const REST_SECONDS = 90;
+type Rest = { id: number; endsAt: number; total: number };
 /** Only called from tap handlers. */
-const restEndsAt = () => Date.now() + REST_SECONDS * 1000;
+const newRest = (): Rest => {
+  const now = Date.now();
+  return { id: now, endsAt: now + REST_SECONDS * 1000, total: REST_SECONDS * 1000 };
+};
 
 /** "82,5" or "82.5" → 82.5; empty → null; invalid → NaN */
 function parseWeight(value: string): number | null {
@@ -86,8 +90,8 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
   const [finished, setFinished] = useState(initiallyFinished);
   const [finishing, setFinishing] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  /** Rest countdown after a tick: when it ends (ms since epoch). */
-  const [rest, setRest] = useState<number | null>(null);
+  /** Rest countdown after a tick. */
+  const [rest, setRest] = useState<Rest | null>(null);
   const { toast, show, dismiss } = useToast();
   const router = useRouter();
 
@@ -237,7 +241,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
       setRest(null);
       return;
     }
-    setRest(restEndsAt());
+    setRest(newRest());
     if (!advance || !allDone(sets)) return;
     const at = rows.findIndex((r) => r.id === row.id);
     const next = [...rows.slice(at + 1), ...rows.slice(0, at)].find((r) => !allDone(r.sets));
@@ -323,6 +327,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
     if (res.ok) {
       setFinished(true);
       setRest(null);
+      buzz([20, 60, 20]);
       show({ title: "Workout saved", text: `Streak: ${nextStreak} ${nextStreak === 1 ? "day" : "days"}` });
     } else {
       show({ title: "Not saved", text: res.error, tone: "error" });
@@ -334,7 +339,9 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
 
   function endRest(skipped: boolean) {
     setRest(null);
-    if (!skipped) show({ title: "Rest over", text: "Time for the next set", tone: "done" });
+    if (skipped) return;
+    buzz([200, 100, 200]);
+    show({ title: "Rest over", text: "Time for the next set", tone: "done" });
   }
   const pct = rows.length ? Math.round((doneCount / rows.length) * 100) : 0;
 
@@ -539,12 +546,24 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
       <div className={cn("z-20 mt-3", sticky && "sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] keyboard:static md:bottom-4")}>
         <div
           className={cn(
-            "relative flex min-h-16 items-center gap-3 overflow-hidden",
+            "relative flex min-h-16 items-center gap-2 overflow-hidden",
             sticky && "rounded border border-line-strong bg-surface-solid/95 py-2 pr-2 pl-4 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.9)]",
           )}
         >
-          {rest !== null && !finished ? (
-            <RestTimer key={rest} endsAt={rest} onAdd={() => setRest((r) => (r === null ? r : r + 30_000))} onEnd={endRest} />
+          {rest !== null && sticky ? (
+            <>
+              <RestTimer
+                key={rest.id}
+                endsAt={rest.endsAt}
+                total={rest.total}
+                onAdd={() => setRest((r) => r && { ...r, endsAt: r.endsAt + 30_000, total: r.total + 30_000 })}
+                onEnd={endRest}
+              />
+              {/* Finishing early is always one tap away, even mid-rest. */}
+              <Button onClick={() => void finish()} disabled={finishing} className="min-h-11 shrink-0 px-3.5 text-[13px]">
+                {finishing ? "Saving…" : "Finish"}
+              </Button>
+            </>
           ) : (
             <>
               {sticky && (
@@ -580,9 +599,8 @@ function summary(sets: SetRow[]): string {
 }
 
 /** "Rest 1:24" with a draining bar, +30 s and Skip. Counts from a fixed end time, so it stays right after the phone sleeps. */
-function RestTimer({ endsAt, onAdd, onEnd }: { endsAt: number; onAdd: () => void; onEnd: (skipped: boolean) => void }) {
+function RestTimer({ endsAt, total, onAdd, onEnd }: { endsAt: number; total: number; onAdd: () => void; onEnd: (skipped: boolean) => void }) {
   const [now, setNow] = useState(() => Date.now());
-  const [total] = useState(() => Math.max(1, endsAt - Date.now()));
   const onEndRef = useRef(onEnd);
   const ended = useRef(false);
   useEffect(() => {
@@ -615,15 +633,15 @@ function RestTimer({ endsAt, onAdd, onEnd }: { endsAt: number; onAdd: () => void
         style={{ transform: `scaleX(${share})` }}
       />
       <p className="flex flex-1 items-baseline gap-2" role="timer" aria-label={`Rest, ${left} seconds left`}>
-        <span className="label text-accent!">Rest</span>
+        <span className="label text-accent! max-[359px]:hidden">Rest</span>
         <span className="font-display text-[28px] tabular-nums">
           {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
         </span>
       </p>
-      <Button variant="ghost" onClick={onAdd} className="min-h-11 px-3 text-[13px]">
+      <Button variant="ghost" onClick={onAdd} className="min-h-11 shrink-0 px-2.5 text-[13px]">
         +30s
       </Button>
-      <Button variant="plain" onClick={() => onEnd(true)} className="min-h-11 px-3 text-[13px]">
+      <Button variant="plain" onClick={() => onEnd(true)} className="min-h-11 shrink-0 px-2 text-[13px]">
         Skip
       </Button>
     </>

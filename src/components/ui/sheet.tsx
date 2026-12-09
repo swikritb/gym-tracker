@@ -5,6 +5,9 @@ import { XIcon } from "@/components/icons";
 
 const CLOSE_DISTANCE = 110; // px dragged down to close
 
+/** Open sheets; the page scrolls again only when the last one closes. */
+let locks = 0;
+
 /**
  * Modal built on the native <dialog> (focus trap, Esc to close, top layer).
  * Bottom sheet on phones, centered panel on larger screens.
@@ -31,10 +34,9 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   useEffect(() => {
     if (!open) return;
     const root = document.documentElement;
-    const before = root.style.overflow;
-    root.style.overflow = "hidden";
+    if (locks++ === 0) root.style.overflow = "hidden";
     return () => {
-      root.style.overflow = before;
+      if (--locks === 0) root.style.overflow = "";
     };
   }, [open]);
 

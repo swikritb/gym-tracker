@@ -84,10 +84,7 @@ export async function updateProfile(_prev: FormState, formData: FormData): Promi
     return { ok: false, fieldErrors: { timezone: ["Unknown timezone"] } };
   }
   const { supabase, userId } = await requireUser();
-  const { error } = await supabase
-    .from("profiles")
-    .update({ display_name: parsed.data.displayName, timezone: parsed.data.timezone })
-    .eq("id", userId);
+  const { error } = await supabase.from("profiles").update({ display_name: parsed.data.displayName, timezone: parsed.data.timezone }).eq("id", userId);
   if (error) return { ok: false, message: error.message };
   revalidatePath("/", "layout");
   return { ok: true, message: "Profile saved" };
