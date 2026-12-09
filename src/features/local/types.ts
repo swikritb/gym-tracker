@@ -17,6 +17,10 @@ export type Replica = {
   workouts: Workout[];
   /** Oldest first. */
   bodyWeights: BodyWeightEntry[];
+  /** Newest log write the copy includes: the next fetch asks only for logs since then. */
+  cursor?: string | null;
+  /** Server reply only: workouts carry just the logs changed since the cursor (merge.ts). */
+  partial?: boolean;
 };
 
 export type Workout = { date: DateString; title: string | null; completedAt: string | null; logs: Log[] };

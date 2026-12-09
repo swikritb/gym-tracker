@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { toUserMessage, UserError } from "@/lib/errors";
 import { requireUser, type ServerClient } from "@/lib/supabase/server";
@@ -11,11 +10,6 @@ import { sameExerciseName } from "@/lib/exercise-name";
 
 const BUCKET = "exercise-images";
 const EXT: Record<(typeof IMAGE_TYPES)[number], string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-
-function done(message?: string): FormState {
-  revalidatePath("/", "layout");
-  return { ok: true, message };
-}
 
 function fail(e: unknown): FormState {
   unstable_rethrow(e); // an expired session redirects to /login
@@ -41,11 +35,14 @@ async function nextPosition(supabase: ServerClient, weekday: number): Promise<nu
   return (data[0]?.position ?? -1) + 1;
 }
 
-/** Create an exercise (and add it to a day) or update an existing one. */
-export async function saveExercise(_prev: FormState, formData: FormData): Promise<FormState> {
+/**
+ * Create an exercise (with the id the phone made) or update it. Sent by the
+ * phone's change queue (src/features/local/store.ts) — so it works offline and
+ * a resend is harmless. `stale`: the phone fetches the result (the photo's path).
+ */
+export async function saveExercise(formData: FormData): Promise<FormState & { stale?: boolean }> {
   const parsed = exerciseFormSchema.safeParse({
-    id: formData.get("id") || undefined,
-    weekday: formData.get("weekday") ?? undefined,
+    id: formData.get("id"),
     name: formData.get("name"),
     targetSets: formData.get("targetSets"),
     repMin: formData.get("repMin"),
@@ -62,56 +59,38 @@ export async function saveExercise(_prev: FormState, formData: FormData): Promis
     const { supabase, userId } = await requireUser();
 
     // One exercise per name, so a lift's history and PRs never split in two.
-    const { data: names, error: namesErr } = await supabase.from("exercises").select("id, name");
+    const { data: names, error: namesErr } = await supabase.from("exercises").select("id, name, image_path");
     if (namesErr) throw new Error(namesErr.message);
+    const current = names.find((e) => e.id === v.id);
+    // An edit of an exercise deleted meanwhile (another device) doesn't bring it back.
+    if (!current && formData.get("create") !== "true") return { ok: false, message: "That exercise was deleted, so the change wasn’t saved." };
     // Editing without renaming is always allowed, even if an older duplicate exists.
-    const current = v.id ? names.find((e) => e.id === v.id) : undefined;
     const renamed = !current || !sameExerciseName(current.name, v.name);
     const clash = renamed ? names.find((e) => e.id !== v.id && sameExerciseName(e.name, v.name)) : undefined;
-    if (clash) return { ok: false, fieldErrors: { name: [`You already have “${clash.name}”. Add that one instead.`] } };
+    if (clash) return { ok: false, message: `You already have “${clash.name}”, so “${v.name}” wasn’t saved.` };
 
-    const fields = {
-      name: v.name,
-      target_sets: v.targetSets,
-      rep_min: v.repMin,
-      rep_max: v.repMax,
-      notes: v.notes,
-    };
+    const fields = { name: v.name, target_sets: v.targetSets, rep_min: v.repMin, rep_max: v.repMax, notes: v.notes };
+    const oldPath = current?.image_path ?? null;
+    let imagePath = oldPath;
+    if (hasImage) imagePath = await uploadImage(supabase, userId, image);
+    else if (v.removeImage) imagePath = null;
 
-    if (v.id) {
-      const { data: existing, error: getErr } = await supabase.from("exercises").select("image_path").eq("id", v.id).maybeSingle();
-      if (getErr) throw new Error(getErr.message);
-      if (!existing) return { ok: false, message: "That exercise no longer exists." };
-
-      let imagePath = existing.image_path;
-      if (hasImage) imagePath = await uploadImage(supabase, userId, image);
-      else if (v.removeImage) imagePath = null;
-
+    if (current) {
       const { error } = await supabase
         .from("exercises")
         .update({ ...fields, image_path: imagePath })
         .eq("id", v.id);
       if (error) throw new Error(error.message);
-      if (existing.image_path && existing.image_path !== imagePath) {
-        await supabase.storage.from(BUCKET).remove([existing.image_path]);
+      if (oldPath && oldPath !== imagePath) await supabase.storage.from(BUCKET).remove([oldPath]);
+    } else {
+      const { error } = await supabase.from("exercises").insert({ id: v.id, ...fields, image_path: imagePath });
+      if (error) {
+        if (imagePath) await supabase.storage.from(BUCKET).remove([imagePath]);
+        // 23505 on the id: it exists but isn't this user's (never happens with random ids).
+        throw new Error(error.message);
       }
-      return done("Exercise updated");
     }
-
-    if (v.weekday === undefined) return { ok: false, message: "Pick a day for this exercise." };
-    const imagePath = hasImage ? await uploadImage(supabase, userId, image) : null;
-    const { data: created, error } = await supabase
-      .from("exercises")
-      .insert({ ...fields, image_path: imagePath })
-      .select("id")
-      .single();
-    if (error) throw new Error(error.message);
-
-    const { error: itemErr } = await supabase
-      .from("routine_items")
-      .insert({ weekday: v.weekday, exercise_id: created.id, position: await nextPosition(supabase, v.weekday) });
-    if (itemErr) throw new Error(itemErr.message);
-    return done("Exercise added");
+    return { ok: true, stale: true };
   } catch (e) {
     return fail(e);
   }
@@ -235,7 +214,7 @@ export async function reorderDay(input: { weekday: number; ids: string[] }): Pro
   }
 }
 
-/** Deletes an exercise everywhere, including its history. */
+/** Deletes an exercise everywhere, including its history. Sent by the phone's change queue. */
 export async function deleteExercise(exerciseId: string): Promise<FormState> {
   if (!z.uuid().safeParse(exerciseId).success) return { ok: false, message: "Invalid exercise" };
   try {
@@ -244,7 +223,8 @@ export async function deleteExercise(exerciseId: string): Promise<FormState> {
     if (error) throw new Error(error.message);
     const path = data[0]?.image_path;
     if (path) await supabase.storage.from(BUCKET).remove([path]);
-    return done("Exercise deleted");
+    // Already gone (sent twice, or deleted elsewhere) is fine too.
+    return { ok: true };
   } catch (e) {
     return fail(e);
   }

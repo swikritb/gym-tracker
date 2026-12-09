@@ -2,10 +2,12 @@
 
 import { useSyncExternalStore } from "react";
 import { deleteBodyWeight, saveBodyWeight } from "@/features/body/actions";
-import { addItems, removeFromDay, reorderDay, restoreToDay, setDayTitle } from "@/features/routine/actions";
+import { addItems, deleteExercise, removeFromDay, reorderDay, restoreToDay, saveExercise, setDayTitle } from "@/features/routine/actions";
 import { finishWorkout, saveExerciseSets } from "@/features/workout/actions";
 import { isNetworkError, isRedirect } from "@/lib/network";
-import { apply, keyOf, type Op } from "./ops";
+import { apply, keyOf, supersede, withoutExercise, type Op } from "./ops";
+import { clearPhotos, getPhoto, prunePhotos } from "./photos";
+import { mergeReplica } from "./merge";
 import { uuid } from "@/lib/uuid";
 import { BASE_PREFIX, clearLocalData } from "./clear";
 import type { LoggedSet, Replica } from "./types";
@@ -223,6 +225,7 @@ export function startLocal(forUser: string) {
 /** Signed out: forget the data on the phone (unsent changes too — the sign-out button warns first). */
 export function clearLocal() {
   clearLocalData();
+  clearPhotos();
   mutate((entries) => entries.filter((e) => e.userId !== userId));
   base = null;
   userId = null;
@@ -244,11 +247,29 @@ export function dispatch(op: Op) {
   const forUser = userId;
   const key = keyOf(op);
   // A newer change replaces an unsent one with the same key (latest sets, latest title…),
-  // and goes to the back so it's sent after anything it may depend on. One being sent,
-  // or already sent, stays: the new one follows it.
-  const replaced = (e: Entry) => key !== null && e.key === key && e.userId === forUser && e.landedAt === undefined && !e.sending;
-  mutate((entries) => [...entries.filter((e) => !replaced(e)), { id: uuid(), userId: forUser, key, op }]);
+  // and goes to the back so it's sent after anything it may depend on (exercise
+  // edits keep their place instead: see supersede). One being sent, or already
+  // sent, stays: the new one follows it.
+  const replaceable = (e: Entry) => key !== null && e.key === key && e.userId === forUser && e.landedAt === undefined && !e.sending;
+  mutate((entries) => {
+    // A deleted exercise's unsent sets and routine adds would only fail.
+    const kept = op.t === "exerciseDelete" ? dropAbout(entries, forUser, op.exerciseId) : entries;
+    const older = kept.find(replaceable);
+    if (!older) return [...kept, { id: uuid(), userId: forUser, key, op }];
+    const { op: merged, inPlace } = supersede(older.op, op);
+    const entry: Entry = { id: uuid(), userId: forUser, key, op: merged };
+    return inPlace ? kept.map((e) => (e === older ? entry : e)) : [...kept.filter((e) => e !== older), entry];
+  });
   flush();
+}
+
+/** The user's unsent changes without the parts about this exercise (other changes in the same op stay). */
+function dropAbout(entries: Entry[], forUser: string, exerciseId: string): Entry[] {
+  return entries.flatMap((e) => {
+    if (e.userId !== forUser || e.landedAt !== undefined || e.sending) return [e];
+    const op = withoutExercise(e.op, exerciseId);
+    return op === null ? [] : op === e.op ? [e] : [{ ...e, op }];
+  });
 }
 
 function flush() {
@@ -268,7 +289,12 @@ function flush() {
 /** In order; one that keeps failing goes behind the rest, so it can't hold them up. */
 function nextToSend(): Entry | undefined {
   const unsent = outbox.filter((e) => e.userId === userId && e.landedAt === undefined);
-  return unsent.find((e) => (failures.get(e.id) ?? 0) < STUCK_AFTER) ?? unsent[0];
+  for (const e of unsent) {
+    if ((failures.get(e.id) ?? 0) < STUCK_AFTER) return e;
+    // A new exercise never gets overtaken: what follows may need it to exist.
+    if (e.op.t === "exercise" && e.op.create) return e;
+  }
+  return unsent[0];
 }
 
 async function run() {
@@ -298,14 +324,20 @@ async function run() {
     // behind the others once it keeps failing. Never lost.
     if (result === "error" || TRANSIENT.test(result.error)) {
       failures.set(entry.id, (failures.get(entry.id) ?? 0) + 1);
-      const others = outbox.some((e) => e.id !== entry.id && e.userId === userId && e.landedAt === undefined && (failures.get(e.id) ?? 0) < STUCK_AFTER);
-      if (others) continue;
+      const next = nextToSend();
+      if (next && next.id !== entry.id) continue;
       return retryLater();
     }
     // Refused (the server checked it and said no — it would say no again):
     // drop it, say so, and load the server's version.
     failures.delete(entry.id);
     mutate((entries) => entries.filter((e) => e.id !== entry.id));
+    // A new exercise the server refused: what was queued for it would only fail too.
+    if (entry.op.t === "exercise" && entry.op.create) {
+      const forUser = entry.userId;
+      const exerciseId = entry.op.exercise.id;
+      mutate((entries) => dropAbout(entries, forUser, exerciseId));
+    }
     rejectListeners.forEach((l) => l({ op: entry.op, error: result.error }));
     refreshSoon();
   }
@@ -349,6 +381,25 @@ async function send(op: Op): Promise<Result> {
       return normal(await restoreToDay({ weekday: op.weekday, exerciseId: op.exerciseId, index: op.index, itemId: op.itemId }));
     case "reorder":
       return normal(await reorderDay({ weekday: op.weekday, ids: op.itemIds }));
+    case "exercise": {
+      const e = op.exercise;
+      const form = new FormData();
+      form.set("id", e.id);
+      form.set("name", e.name);
+      form.set("targetSets", String(e.targetSets));
+      form.set("repMin", String(e.repMin));
+      form.set("repMax", String(e.repMax));
+      form.set("notes", e.notes ?? "");
+      form.set("removeImage", String(op.removePhoto));
+      form.set("create", String(op.create));
+      // The photo waits on the phone; if it's gone (storage cleared), the rest is still saved.
+      // A failure to read it throws: the change is tried again later, photo and all.
+      const photo = op.photo ? await getPhoto(op.photo) : null;
+      if (photo) form.set("image", new File([photo], `photo.${photo.type.split("/")[1] ?? "jpg"}`, { type: photo.type }));
+      return normal(await saveExercise(form));
+    }
+    case "exerciseDelete":
+      return normal(await deleteExercise(op.exerciseId));
   }
 }
 
@@ -389,8 +440,11 @@ export function refresh(force = false): Promise<void> {
   fetching = (async () => {
     setStatus({ fetching: true });
     let res: Response;
+    // Only what changed since this copy (its cursor), when there is one.
+    const prev = base?.userId === forUser ? base : null;
     try {
-      res = await fetch("/api/replica", { cache: "no-store", credentials: "same-origin" });
+      const url = prev?.cursor ? `/api/replica?since=${encodeURIComponent(prev.cursor)}` : "/api/replica";
+      res = await fetch(url, { cache: "no-store", credentials: "same-origin" });
     } catch {
       return setStatus({ fetching: false, error: base ? null : "offline" });
     }
@@ -406,10 +460,19 @@ export function refresh(force = false): Promise<void> {
       return setStatus({ fetching: false, error: base ? null : "failed" });
     }
     if (userId !== forUser || next.userId !== forUser) return setStatus({ fetching: false });
-    base = next;
-    saveBase(forUser, next);
+    // The reply fits the copy it was asked for; if that was swapped meanwhile (another
+    // tab saved a newer one), it's dropped — the next fetch asks again.
+    if (next.partial && base !== prev) {
+      lastFetch = 0;
+      return setStatus({ fetching: false });
+    }
+    const merged = mergeReplica(prev, next);
+    base = merged;
+    saveBase(forUser, merged);
     status = { ...status, fetching: false, error: null };
     mutate((entries) => entries.filter((e) => e.landedAt === undefined || e.landedAt >= startedAt));
+    // Photos the server has by now (or that no change needs) leave the phone.
+    void prunePhotos(new Set(outbox.flatMap((e) => (e.op.t === "exercise" && e.op.photo ? [e.op.photo] : []))));
   })().finally(() => {
     fetching = null;
   });
