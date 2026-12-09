@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useMemo } from "react";
 import { CalendarIcon } from "@/components/icons";
 import { buttonClass } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -8,7 +11,10 @@ import { ProgressCard } from "@/features/progress/progress-card";
 import { StreakCard } from "@/features/streak/streak-card";
 import { TodayWorkout } from "@/features/workout/today-workout";
 import { InstallCard } from "@/features/pwa/install-card";
-import { getDashboardData } from "./data";
+import { dashboard } from "@/features/local/derive";
+import { LocalGate, useToday } from "@/features/local/local-gate";
+import type { Replica } from "@/features/local/types";
+import { DashboardSkeleton } from "./dashboard-skeleton";
 import { RecentPRs } from "./recent-prs";
 import { RestDay } from "./rest-day";
 import { WeekStrip } from "./week-strip";
@@ -18,8 +24,14 @@ function greeting(timezone: string) {
   return hour < 5 ? "Late one" : hour < 12 ? "Morning" : hour < 18 ? "Afternoon" : "Evening";
 }
 
-export async function Dashboard() {
-  const data = await getDashboardData();
+/** Home: worked out on the phone from its copy of the data, so it opens (and is right) offline. */
+export function Dashboard() {
+  return <LocalGate fallback={<DashboardSkeleton />}>{(r) => <DashboardBody replica={r} />}</LocalGate>;
+}
+
+function DashboardBody({ replica }: { replica: Replica }) {
+  const today = useToday(replica.profile.timezone);
+  const data = useMemo(() => dashboard(replica, today), [replica, today]);
   const name = data.profile.displayName?.split(" ")[0];
   const nextStreak = data.streak.todayPending ? data.streak.current + 1 : data.streak.current;
 
@@ -41,7 +53,6 @@ export async function Dashboard() {
           ) : data.isRestDay ? (
             <RestDay
               key={data.today}
-              userId={data.profile.id}
               date={data.today}
               timezone={data.profile.timezone}
               options={data.restOptions}
@@ -53,7 +64,6 @@ export async function Dashboard() {
           ) : (
             <TodayWorkout
               key={data.today}
-              userId={data.profile.id}
               date={data.today}
               timezone={data.profile.timezone}
               title={data.todayTitle}

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { useRouter } from "next/navigation";
 import { CheckIcon, ChevronRightIcon, MinusIcon, PlusIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -11,12 +10,10 @@ import { Toast, useToast } from "@/components/ui/toast";
 import { todayIn } from "@/lib/dates";
 import { formatKg } from "@/lib/format";
 import { buzz } from "@/lib/haptics";
-import { callAction, OFFLINE_MESSAGE } from "@/lib/network";
 import { scheduleRestAlert } from "@/lib/pwa";
-import { useOnline } from "@/lib/use-online";
-import type { SetRow, TodayExercise } from "@/features/dashboard/data";
-import { finishWorkout } from "./actions";
-import { EMPTY, onRejected, queueSave, startSync, useUnsynced, type SetPayload, type Unsynced } from "./sync";
+import { tickClock } from "@/features/local/local-gate";
+import { dispatch, onRejected } from "@/features/local/store";
+import type { SetRow, TodayExercise } from "@/features/local/types";
 import { useKeyedDebounce } from "./use-debounced-callback";
 import { useWakeLock } from "./use-wake-lock";
 
@@ -65,9 +62,6 @@ function toPayload(sets: SetRow[]): { ok: true; sets: { weightKg: number; reps: 
   return { ok: true, sets: out };
 }
 
-const fromPayload = (sets: SetPayload[]): SetRow[] =>
-  sets.map((s) => ({ weight: String(s.weightKg), reps: s.reps === null ? "" : String(s.reps), done: s.done }));
-
 /** Wait for the keyboard to finish opening, then keep the field in view. */
 function keepInView(el: HTMLElement) {
   setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
@@ -77,7 +71,6 @@ const allDone = (sets: SetRow[]) => sets.length > 0 && sets.every((s) => s.done)
 const isPr = (sets: SetRow[], bestKg: number | null) => bestKg !== null && sets.some((s) => s.done && (parseWeight(s.weight) ?? 0) > bestKg);
 
 type Props = {
-  userId: string;
   date: string;
   timezone: string;
   title: string;
@@ -88,10 +81,9 @@ type Props = {
   past?: boolean;
 };
 
-export function TodayWorkout({ userId, date, timezone, title, initial, initiallyFinished, nextStreak, past = false }: Props) {
+export function TodayWorkout({ date, timezone, title, initial, initiallyFinished, nextStreak, past = false }: Props) {
   const [rows, setRows] = useState(initial);
   const [finished, setFinished] = useState(initiallyFinished);
-  const [finishing, setFinishing] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   /** Rest countdown after a tick. */
   const [rest, setRest] = useState<Rest | null>(null);
@@ -106,7 +98,6 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
     };
   }, [restEnd]);
   const { toast, show, dismiss } = useToast();
-  const router = useRouter();
 
   // Next keeps recently visited pages alive, so coming back to Home reuses this
   // component with fresh server data in `initial` (e.g. an exercise just added
@@ -126,74 +117,37 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
     if (initiallyFinished) setFinished(true);
   }
 
-  // Sets saved on this phone but not yet on the server (e.g. no signal, then
-  // the app was closed) win over the server's copy until they're sent.
-  const unsynced = useUnsynced();
-  // Starts empty so a fresh mount (e.g. picking the same rest-day workout again) adopts them too.
-  const [seenUnsynced, setSeenUnsynced] = useState<Unsynced[]>(EMPTY);
-  if (unsynced !== seenUnsynced) {
-    setSeenUnsynced(unsynced);
-    const waiting = new Map(unsynced.filter((u) => u.date === date && !touched.has(u.exerciseId)).map((u) => [u.exerciseId, u.sets]));
-    if (waiting.size) {
-      setRows((current) =>
-        current.map((r) => {
-          const queued = waiting.get(r.id);
-          if (!queued) return r;
-          const sets = fromPayload(queued);
-          return { ...r, sets, isNewPr: isPr(sets, r.bestKg) };
-        }),
-      );
-      setTouched((prev) => new Set([...prev, ...waiting.keys()]));
-    }
-  }
-  const unsyncedToday = unsynced.some((u) => u.date === date);
-  const online = useOnline();
-
-  // The server refused a save (not a lost connection): say so and reload what's stored.
+  // The server refused a change for this day (not a lost connection; the app
+  // says so): the store loads the server's version, which this row takes again.
   useEffect(
     () =>
-      onRejected(({ exerciseId, error }) => {
-        setTouched((prev) => {
-          const next = new Set(prev);
-          next.delete(exerciseId);
-          return next;
-        });
-        show({ title: "Not saved", text: error, tone: "error" });
-        router.refresh();
+      onRejected(({ op }) => {
+        if ((op.t !== "sets" && op.t !== "finish") || op.date !== date) return;
+        if (op.t === "sets") {
+          setTouched((prev) => {
+            const next = new Set(prev);
+            next.delete(op.exerciseId);
+            return next;
+          });
+        } else setFinished(false);
       }),
-    [show, router],
+    [date],
   );
 
   // Keep the screen on between sets while there's a workout to log.
   useWakeLock(!finished && !past);
 
-  // An installed app can stay open past midnight. When it comes back into view
-  // on a new day, reload the data; the dashboard remounts this component (keyed
-  // by date), so yesterday's rows are never logged against today.
-  useEffect(() => {
-    if (past) return;
-    const check = () => {
-      if (document.visibilityState === "visible" && todayIn(timezone) !== date) router.refresh();
-    };
-    document.addEventListener("visibilitychange", check);
-    window.addEventListener("focus", check);
-    return () => {
-      document.removeEventListener("visibilitychange", check);
-      window.removeEventListener("focus", check);
-    };
-  }, [date, timezone, router, past]);
-
   const doneCount = rows.filter((r) => allDone(r.sets)).length;
   const nextId = rows.find((r) => !allDone(r.sets))?.id;
 
-  /** Saved on the phone right away, then sent (see ./sync — survives no signal). */
+  /** Saved on the phone right away, then sent (see features/local/store — survives no signal). */
   function save(exerciseId: string, sets: SetRow[], refresh: boolean) {
     const payload = toPayload(sets);
     if (!payload.ok) {
       show({ title: "Not saved", text: payload.error, tone: "error" });
       return;
     }
-    queueSave(date, exerciseId, payload.sets, refresh);
+    dispatch({ t: "sets", date, exerciseId, sets: payload.sets, refresh });
   }
 
   // Latest rows for the debounced save, which runs after renders.
@@ -235,7 +189,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
   function checkNewDay() {
     if (past || todayIn(timezone) === date) return false;
     show({ title: "It's a new day", text: "Loading today's workout…" });
-    router.refresh();
+    tickClock(); // Home re-renders for today (this list is keyed by date)
     return true;
   }
 
@@ -329,23 +283,14 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
       return next;
     });
 
-  async function finish() {
-    if (!online) return show({ title: "You're offline", text: "Finish when you're back online.", tone: "error" });
-    if (unsyncedToday) {
-      startSync(userId);
-      return show({ title: "Still saving", text: "Your sets are being saved. Try again in a moment.", tone: "error" });
-    }
-    setFinishing(true);
-    const res = await callAction(() => finishWorkout({ date, title }), { ok: false, error: OFFLINE_MESSAGE } as const);
-    setFinishing(false);
-    if (res.ok) {
-      setFinished(true);
-      setRest(null);
-      buzz([20, 60, 20]);
-      show({ title: "Workout saved", text: `Streak: ${nextStreak} ${nextStreak === 1 ? "day" : "days"}` });
-    } else {
-      show({ title: "Not saved", text: res.error, tone: "error" });
-    }
+  /** Works offline too: saved on the phone and sent with (after) the sets. */
+  function finish() {
+    if (checkNewDay()) return;
+    dispatch({ t: "finish", date, title, at: new Date().toISOString() });
+    setFinished(true);
+    setRest(null);
+    buzz([20, 60, 20]);
+    show({ title: "Workout saved", text: `Streak: ${nextStreak} ${nextStreak === 1 ? "day" : "days"}` });
   }
 
   const anySetDone = rows.some((r) => r.sets.some((s) => s.done));
@@ -579,8 +524,8 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
                   onEnd={endRest}
                 />
                 {/* Finishing early is always one tap away, even mid-rest. */}
-                <Button onClick={() => void finish()} disabled={finishing} className="min-h-11 shrink-0 px-3 text-[13px]">
-                  {finishing ? "Saving…" : "Finish"}
+                <Button onClick={finish} className="min-h-11 shrink-0 px-3 text-[13px]">
+                  Finish
                 </Button>
               </>
             ) : (
@@ -590,12 +535,8 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
                     <span className="font-semibold text-text">{doneCount}</span> / {rows.length} exercises done
                   </p>
                 )}
-                <Button
-                  onClick={() => void finish()}
-                  disabled={finished || finishing || !anySetDone}
-                  className={sticky ? "shrink-0" : "w-full sm:ml-auto sm:w-auto"}
-                >
-                  {finished ? "Workout saved ✓" : finishing ? "Saving…" : !online ? (sticky ? "Offline" : "Finish when back online") : "Finish workout"}
+                <Button onClick={finish} disabled={finished || !anySetDone} className={sticky ? "shrink-0" : "w-full sm:ml-auto sm:w-auto"}>
+                  {finished ? "Workout saved ✓" : "Finish workout"}
                 </Button>
               </>
             )}

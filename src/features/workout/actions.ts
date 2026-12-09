@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { toUserMessage, UserError } from "@/lib/errors";
 import { requireUser } from "@/lib/supabase/server";
@@ -10,13 +9,13 @@ export type ActionResult = { ok: true } | { ok: false; error: string };
 
 /**
  * Saves every set of one exercise on one day (weights, reps, ticks) in one
- * database call. Called right away when a set is ticked, added or removed,
- * and debounced while typing.
+ * database call. Sent by the phone's change queue (src/features/local/store.ts);
+ * the screens already show the change, so no page is re-rendered.
  */
 export async function saveExerciseSets(input: SaveSetsInput): Promise<ActionResult> {
   const parsed = saveSetsSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  const { date, exerciseId, sets, refresh } = parsed.data;
+  const { date, exerciseId, sets } = parsed.data;
   try {
     const { supabase } = await requireUser();
     const { error } = await supabase.rpc("save_exercise_sets", { p_date: date, p_exercise_id: exerciseId, p_sets: sets });
@@ -26,17 +25,7 @@ export async function saveExerciseSets(input: SaveSetsInput): Promise<ActionResu
     unstable_rethrow(e); // an expired session redirects to /login
     return { ok: false, error: toUserMessage(e, "Couldn't save. Try again.") };
   }
-  // Ticks change the streak, PRs and charts; typing a weight doesn't.
-  if (refresh) revalidateStats();
   return { ok: true };
-}
-
-/** Pages that show workout stats. */
-function revalidateStats() {
-  revalidatePath("/");
-  revalidatePath("/streak");
-  revalidatePath("/progress");
-  revalidatePath("/day/[date]", "page");
 }
 
 export async function finishWorkout(input: { date: string; title: string | null }): Promise<ActionResult> {
@@ -53,6 +42,5 @@ export async function finishWorkout(input: { date: string; title: string | null 
     unstable_rethrow(e); // an expired session redirects to /login
     return { ok: false, error: toUserMessage(e, "Couldn't save. Try again.") };
   }
-  revalidateStats();
   return { ok: true };
 }

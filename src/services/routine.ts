@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { requireUser } from "@/lib/supabase/server";
 import { WEEKDAYS } from "@/lib/dates";
-import type { Exercise, RoutineDay, Weekday } from "@/types/domain";
+import type { Exercise, RoutineDay } from "@/types/domain";
 import { toExercise } from "./mappers";
 
 export type RoutineItem = { itemId: string; position: number; exercise: Exercise };
@@ -35,16 +35,6 @@ export const getRoutine = cache(async (): Promise<RoutineDayWithItems[]> => {
     };
   });
 });
-
-export function restWeekdays(routine: readonly RoutineDay[]): Set<Weekday> {
-  return new Set(routine.filter((d) => d.exercises.length === 0).map((d) => d.weekday));
-}
-
-/** Display name for a routine day: its title, or "Rest" / "Workout". */
-export function dayLabel(day: RoutineDay): string {
-  if (day.exercises.length === 0) return "Rest";
-  return day.title?.trim() || "Workout";
-}
 
 /** Whole exercise library, alphabetical. */
 export const getExercises = cache(async (): Promise<Exercise[]> => {

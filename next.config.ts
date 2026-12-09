@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
       bodySizeLimit: "5mb",
     },
   },
+  // Past days moved to /day?date=… (one offline copy of the page serves every day).
+  async redirects() {
+    return [{ source: "/day/:date", destination: "/day?date=:date", permanent: false }];
+  },
   async headers() {
     return [
       {

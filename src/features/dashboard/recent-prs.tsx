@@ -1,7 +1,7 @@
 import { TrophyIcon } from "@/components/icons";
 import { Card } from "@/components/ui/card";
 import { formatKg } from "@/lib/format";
-import type { DashboardData } from "./data";
+import type { DashboardData } from "@/features/local/derive";
 
 export function RecentPRs({ records }: Pick<DashboardData, "records">) {
   return (

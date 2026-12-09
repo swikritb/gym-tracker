@@ -6,7 +6,7 @@ import { LineChart } from "@/components/charts/line-chart";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/components/ui/cn";
 import { formatKg } from "@/lib/format";
-import type { LiftSeries } from "@/features/dashboard/data";
+import type { LiftSeries } from "@/features/local/types";
 
 export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
   // Remember the chosen exercise by id: `lifts` is re-sorted after every tick.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { clearLocalData } from "@/features/local/clear";
 
 /* ---------------------------------------------------------------------------
  * Small store helper: a value plus listeners, read with useSyncExternalStore.
@@ -141,10 +142,11 @@ export async function warmPages(urls: string[]) {
   reg.active?.postMessage({ type: "WARM", urls });
 }
 
-/** Deletes cached pages (they hold the signed-in user's data). */
+/** Deletes cached pages and the data copy on the phone (they hold the signed-in user's data). */
 export async function clearAppCaches() {
+  clearLocalData();
   if (typeof caches === "undefined") return;
-  for (const name of await caches.keys()) if (name.startsWith("repslift-pages")) await caches.delete(name);
+  for (const name of await caches.keys()) if (name.startsWith("repslift-pages") || name === "repslift-photos") await caches.delete(name);
 }
 
 /* ---------------------------------------------------------------------------

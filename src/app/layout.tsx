@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, Geist, Geist_Mono } from "next/font/google";
+import { Suspense } from "react";
 import { Background } from "@/components/layout/background";
+import { PageLoader } from "@/components/layout/page-loader";
 import { SPLASH_SCREENS, splashMedia, splashSize } from "@/lib/splash";
 import "./globals.css";
 
@@ -42,6 +44,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en" className={`${geist.variable} ${geistMono.variable} ${archivo.variable}`}>
       <body className="min-h-dvh antialiased">
         <Background />
+        {/* Reads the URL, so it waits for the page in Suspense. */}
+        <Suspense fallback={null}>
+          <PageLoader />
+        </Suspense>
         <div className="relative z-10">{children}</div>
       </body>
     </html>

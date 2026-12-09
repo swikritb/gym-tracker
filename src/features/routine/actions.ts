@@ -117,33 +117,35 @@ export async function saveExercise(_prev: FormState, formData: FormData): Promis
   }
 }
 
-const addExistingSchema = z.object({
+const addItemsSchema = z.object({
   weekday: weekdaySchema,
-  exerciseIds: z.array(z.uuid()).min(1, "Pick at least one exercise.").max(50),
+  items: z
+    .array(z.object({ itemId: z.uuid(), exerciseId: z.uuid() }))
+    .min(1)
+    .max(50),
 });
 
-/** Adds one or more exercises from the library to a day, in the order ticked. Ones already on the day are skipped. */
-export async function addExistingToDay(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = addExistingSchema.safeParse({ weekday: formData.get("weekday"), exerciseIds: formData.getAll("exerciseId") });
+/**
+ * Adds exercises from the library to a day, in order, with ids made on the
+ * phone (so a change queued offline can refer to them, and a resend is
+ * harmless). Ones already on the day are skipped.
+ */
+export async function addItems(input: { weekday: number; items: { itemId: string; exerciseId: string }[] }): Promise<FormState> {
+  const parsed = addItemsSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Pick an exercise." };
   try {
     const { supabase } = await requireUser();
-    const { weekday } = parsed.data;
-    const [{ data: onDay, error: dayErr }, start] = await Promise.all([
-      supabase.from("routine_items").select("exercise_id").eq("weekday", weekday),
-      nextPosition(supabase, weekday),
-    ]);
-    if (dayErr) throw new Error(dayErr.message);
-    const already = new Set(onDay.map((r) => r.exercise_id));
-    const toAdd = [...new Set(parsed.data.exerciseIds)].filter((id) => !already.has(id));
-    if (toAdd.length === 0) return { ok: false, message: "Those exercises are already on this day." };
-
-    const { error } = await supabase.from("routine_items").insert(toAdd.map((exerciseId, i) => ({ weekday, exercise_id: exerciseId, position: start + i })));
-    if (error) {
-      if (error.code === "23505") return { ok: false, message: "One of those exercises is already on this day." };
-      throw new Error(error.message);
+    const { weekday, items } = parsed.data;
+    let position = await nextPosition(supabase, weekday);
+    for (const item of items) {
+      const { error } = await supabase.from("routine_items").insert({ id: item.itemId, weekday, exercise_id: item.exerciseId, position: position++ });
+      // 23505: already there (sent before, or on the day already) — fine.
+      if (error && error.code !== "23505") {
+        if (error.code === "23503") throw new UserError("That exercise was deleted.");
+        throw new Error(error.message);
+      }
     }
-    return done(toAdd.length === 1 ? "Added 1 exercise" : `Added ${toAdd.length} exercises`);
+    return { ok: true };
   } catch (e) {
     return fail(e);
   }
@@ -155,22 +157,26 @@ export async function removeFromDay(itemId: string): Promise<FormState> {
     const { supabase } = await requireUser();
     const { error } = await supabase.from("routine_items").delete().eq("id", itemId);
     if (error) throw new Error(error.message);
-    return done();
+    return { ok: true };
   } catch (e) {
     return fail(e);
   }
 }
 
 /** Undo for removeFromDay: puts the exercise back on the day at the same place. */
-export async function restoreToDay(input: { weekday: number; exerciseId: string; index: number }): Promise<FormState> {
-  const parsed = z.object({ weekday: weekdaySchema, exerciseId: z.uuid(), index: z.number().int().min(0).max(100) }).safeParse(input);
+export async function restoreToDay(input: { weekday: number; exerciseId: string; index: number; itemId: string }): Promise<FormState> {
+  const parsed = z.object({ weekday: weekdaySchema, exerciseId: z.uuid(), index: z.number().int().min(0).max(100), itemId: z.uuid() }).safeParse(input);
   if (!parsed.success) return { ok: false, message: "Couldn't undo." };
-  const { weekday, exerciseId, index } = parsed.data;
+  const { weekday, exerciseId, index, itemId } = parsed.data;
   try {
     const { supabase } = await requireUser();
-    const { data: added, error } = await supabase.from("routine_items").insert({ weekday, exercise_id: exerciseId, position: 10_000 }).select("id").single();
+    const { data: added, error } = await supabase
+      .from("routine_items")
+      .insert({ id: itemId, weekday, exercise_id: exerciseId, position: 10_000 })
+      .select("id")
+      .single();
     if (error) {
-      if (error.code === "23505") return done(); // already back
+      if (error.code === "23505") return { ok: true }; // already back
       if (error.code === "23503") throw new UserError("That exercise was deleted, so it can't be put back.");
       throw new Error(error.message);
     }
@@ -187,30 +193,32 @@ export async function restoreToDay(input: { weekday: number; exerciseId: string;
     const results = await Promise.all(ids.map((id, position) => supabase.from("routine_items").update({ position }).eq("id", id)));
     const failed = results.find((r) => r.error);
     if (failed?.error) throw new Error(failed.error.message);
-    return done();
+    return { ok: true };
   } catch (e) {
     return fail(e);
   }
 }
 
-/** Saves a day's exercise order (after a drag): `ids` = the day's items, top to bottom. */
+/**
+ * Saves a day's exercise order (after a drag): `ids` top to bottom. Items the
+ * phone didn't know about (added on another device) keep their place after
+ * these; unknown ids (removed elsewhere) are ignored.
+ */
 export async function reorderDay(input: { weekday: number; ids: string[] }): Promise<FormState> {
-  const parsed = z.object({ weekday: weekdaySchema, ids: z.array(z.uuid()).min(1).max(100) }).safeParse(input);
+  const parsed = z.object({ weekday: weekdaySchema, ids: z.array(z.uuid()).max(100) }).safeParse(input);
   if (!parsed.success) return { ok: false, message: "Invalid order" };
   const { weekday, ids } = parsed.data;
   try {
     const { supabase } = await requireUser();
-    const { data: items, error } = await supabase.from("routine_items").select("id").eq("weekday", weekday);
+    const { data: items, error } = await supabase.from("routine_items").select("id").eq("weekday", weekday).order("position").order("created_at");
     if (error) throw new Error(error.message);
-    // Must be exactly this day's items (changed elsewhere meanwhile → reload).
-    const current = new Set(items.map((i) => i.id));
-    if (current.size !== ids.length || new Set(ids).size !== ids.length || ids.some((id) => !current.has(id))) {
-      throw new UserError("This day changed — refresh and try again.");
-    }
-    const results = await Promise.all(ids.map((id, position) => supabase.from("routine_items").update({ position }).eq("id", id)));
+    const onServer = new Set(items.map((i) => i.id));
+    const wanted = ids.filter((id) => onServer.has(id));
+    const order = [...new Set([...wanted, ...items.map((i) => i.id)])];
+    const results = await Promise.all(order.map((id, position) => supabase.from("routine_items").update({ position }).eq("id", id)));
     const failed = results.find((r) => r.error);
     if (failed?.error) throw new Error(failed.error.message);
-    return done();
+    return { ok: true };
   } catch (e) {
     return fail(e);
   }
@@ -231,14 +239,14 @@ export async function deleteExercise(exerciseId: string): Promise<FormState> {
   }
 }
 
-export async function saveDayTitle(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = dayTitleSchema.safeParse({ weekday: formData.get("weekday"), title: formData.get("title") });
+export async function setDayTitle(input: { weekday: number; title: string | null }): Promise<FormState> {
+  const parsed = dayTitleSchema.safeParse(input);
   if (!parsed.success) return fromZodError(parsed.error);
   try {
     const { supabase } = await requireUser();
     const { error } = await supabase.from("routine_days").upsert({ weekday: parsed.data.weekday, title: parsed.data.title }, { onConflict: "user_id,weekday" });
     if (error) throw new Error(error.message);
-    return done("Saved");
+    return { ok: true };
   } catch (e) {
     return fail(e);
   }

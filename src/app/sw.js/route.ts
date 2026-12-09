@@ -6,8 +6,9 @@
  * - App files (/_next/static): cache-first; they never change once built.
  *   Icons/launch screens: saved copy first, refreshed in the background.
  * - Pages: network first; the last copy of each is kept so the app still opens
- *   with no signal (falls back to Home, then to a small offline page). One page
- *   cache per deploy.
+ *   with no signal (same page with another query, else a small offline page).
+ *   The app pages draw themselves from the data kept on the phone
+ *   (src/features/local), so a saved page is never stale. One page cache per deploy.
  * - Rest-timer alert while the app is in the background (REST message).
  * - Everything else (Server Actions, RSC requests, auth): untouched.
  * The page cache holds the signed-in user's data, so it's cleared on sign-out,
@@ -21,10 +22,9 @@ const VERSION = ${JSON.stringify(VERSION)};
 const STATIC = "repslift-static";
 // Pages from an older deploy would call Server Actions that no longer exist: one cache per deploy.
 const PAGES = "repslift-pages-" + VERSION;
+const PHOTOS = "repslift-photos";
 const MAX_STATIC = 300;
 const MAX_PAGES = 60;
-/** Pages that never fall back to the cached Home (signed-out pages). */
-const PUBLIC = ["/login", "/signup", "/forgot-password", "/recover", "/privacy", "/terms"];
 
 const OFFLINE_HTML = \`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0b0a"><title>Offline · RepsLift</title></head>
 <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0b0a;color:#edefea;font-family:system-ui,sans-serif;text-align:center;padding:24px">
@@ -56,7 +56,7 @@ self.addEventListener("message", (event) => {
   const data = event.data || {};
   if (data.type === "SKIP_WAITING") self.skipWaiting();
   if (data.type === "WARM") event.waitUntil(warm(data.urls || []));
-  if (data.type === "CLEAR") event.waitUntil(caches.delete(PAGES));
+  if (data.type === "CLEAR") event.waitUntil(Promise.all([caches.delete(PAGES), caches.delete(PHOTOS)]));
   // Android: a worker timer. (iOS suspends the worker in the background, so the app doesn't offer alerts there.)
   // Rest timer while the app is in the background: the page's own timers get
   // paused, so the worker keeps the countdown (as long as the phone lets it run).
@@ -104,7 +104,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirst(event));
   } else if (["/icons/", "/splash/", "/apple-icon", "/icon"].some((p) => url.pathname.startsWith(p))) {
     // Same name across deploys: show the saved copy, refresh it in the background.
-    event.respondWith(staleWhileRevalidate(event));
+    event.respondWith(staleWhileRevalidate(event, STATIC));
+  } else if (url.pathname.startsWith("/photos/")) {
+    // The user's exercise photos: kept for offline, but private, so cleared on sign-out.
+    event.respondWith(staleWhileRevalidate(event, PHOTOS));
   }
 });
 
@@ -125,12 +128,11 @@ async function page(event) {
     return res;
   } catch {
     // Really offline.
-    const cached = await cache.match(key);
+    // The pages draw themselves from the data on the phone and read the query
+    // themselves, so the same page with another query (another day, month or
+    // exercise) is the right page too. Never another page: it would show at the wrong URL.
+    const cached = (await cache.match(key)) || (await cache.match(url.origin + url.pathname));
     if (cached) return cached;
-    if (!PUBLIC.includes(url.pathname)) {
-      const home = await cache.match(pageKey(self.location.origin + "/"));
-      if (home) return home;
-    }
     return new Response(OFFLINE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
 }
@@ -144,8 +146,8 @@ async function cacheFirst(event) {
   return res;
 }
 
-async function staleWhileRevalidate(event) {
-  const cache = await caches.open(STATIC);
+async function staleWhileRevalidate(event, name) {
+  const cache = await caches.open(name);
   const hit = await cache.match(event.request);
   const fresh = fetch(event.request).then(async (res) => {
     if (res.ok && res.type === "basic") await cache.put(event.request, res.clone());

@@ -4,6 +4,7 @@ import { buzz } from "@/lib/haptics";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { cn } from "@/components/ui/cn";
+import { refresh } from "@/features/local/store";
 
 const TRIGGER = 72; // px pulled (after resistance) to refresh
 const MAX = 110;
@@ -45,7 +46,11 @@ export function PullToRefresh() {
     const onEnd = () => {
       if (!start.current) return;
       start.current = null;
-      if (pullRef.current >= TRIGGER) startRefresh(() => router.refresh());
+      if (pullRef.current >= TRIGGER)
+        startRefresh(async () => {
+          router.refresh();
+          await refresh(true); // the screens read the phone's copy: get the latest
+        });
       pullRef.current = 0;
       setPull(0);
     };
