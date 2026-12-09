@@ -15,6 +15,7 @@ import { WEEKDAY_LONG } from "@/lib/dates";
 import { sameExerciseName, similarExercises } from "@/lib/exercise-name";
 import { formatTarget } from "@/lib/format";
 import { dispatch, refresh } from "@/features/local/store";
+import { uuid } from "@/lib/uuid";
 import { deleteExercise, saveExercise } from "./actions";
 
 // A lost connection shows a message instead of the error page.
@@ -57,7 +58,7 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
 
   /** Already in the library: just put it on this day (works offline). */
   function addExisting(id: string) {
-    dispatch({ t: "addItems", weekday, items: [{ itemId: crypto.randomUUID(), exerciseId: id }] });
+    dispatch({ t: "addItems", weekday, items: [{ itemId: uuid(), exerciseId: id }] });
     onDone();
   }
 

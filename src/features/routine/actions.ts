@@ -130,7 +130,7 @@ const addItemsSchema = z.object({
  * phone (so a change queued offline can refer to them, and a resend is
  * harmless). Ones already on the day are skipped.
  */
-export async function addItems(input: { weekday: number; items: { itemId: string; exerciseId: string }[] }): Promise<FormState> {
+export async function addItems(input: { weekday: number; items: { itemId: string; exerciseId: string }[] }): Promise<FormState & { stale?: boolean }> {
   const parsed = addItemsSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Pick an exercise." };
   try {
@@ -146,9 +146,9 @@ export async function addItems(input: { weekday: number; items: { itemId: string
       // 23505: this item was sent before (fine), or the exercise was already on the day (added on another device).
       if (!(await itemExists(supabase, item.itemId))) duplicate = true;
     }
-    // The phone has an item the server doesn't: refuse, so it loads the server's day.
-    if (duplicate) return { ok: false, message: "That exercise was already on this day." };
-    return { ok: true };
+    // Already on the day (added on another device): the rest are saved; the phone
+    // has an item id the server doesn't, so it fetches the server's day.
+    return duplicate ? { ok: true, stale: true } : { ok: true };
   } catch (e) {
     return fail(e);
   }

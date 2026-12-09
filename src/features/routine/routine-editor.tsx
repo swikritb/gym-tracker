@@ -15,6 +15,7 @@ import { buzz } from "@/lib/haptics";
 import type { RoutineDayWithItems } from "@/features/local/types";
 import type { Exercise, Weekday } from "@/types/domain";
 import { dispatch } from "@/features/local/store";
+import { uuid } from "@/lib/uuid";
 import { ExerciseForm } from "./exercise-form";
 
 type SheetState = { mode: "new" } | { mode: "edit"; exercise: Exercise } | { mode: "library" } | null;
@@ -40,7 +41,7 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
       tone: "done",
       action: {
         label: "Undo",
-        onClick: () => dispatch({ t: "restoreItem", weekday, exerciseId: exercise.id, index, itemId: crypto.randomUUID() }),
+        onClick: () => dispatch({ t: "restoreItem", weekday, exerciseId: exercise.id, index, itemId: uuid() }),
       },
     });
   }
@@ -476,7 +477,7 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
         e.preventDefault();
         if (picked.length === 0) return;
         // Ids made here, so later changes (offline too) can refer to these items.
-        dispatch({ t: "addItems", weekday, items: picked.map((exerciseId) => ({ itemId: crypto.randomUUID(), exerciseId })) });
+        dispatch({ t: "addItems", weekday, items: picked.map((exerciseId) => ({ itemId: uuid(), exerciseId })) });
         onDone();
       }}
       className="flex flex-col gap-4"
