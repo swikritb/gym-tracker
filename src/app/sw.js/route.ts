@@ -160,14 +160,30 @@ async function staleWhileRevalidate(event, name) {
 /** Fetch the main pages once, so they open offline even if not visited yet. */
 async function warm(urls) {
   const cache = await caches.open(PAGES);
+  const assets = new Set();
   await Promise.all(
     urls.map(async (u) => {
       try {
         const res = await fetch(u, { credentials: "same-origin" });
-        if (res.ok && !res.redirected) await cache.put(pageKey(new URL(u, self.location.origin).href), res);
+        if (!res.ok || res.redirected) return;
+        await cache.put(pageKey(new URL(u, self.location.origin).href), res.clone());
+        // The page's scripts and styles too: a page never opened online would
+        // otherwise open offline without them (and fail to load).
+        for (const a of (await res.text()).match(/\\/_next\\/static\\/[^"'\\s\\\\)]+/g) || []) assets.add(a);
       } catch {}
     }),
   );
+  const statics = await caches.open(STATIC);
+  await Promise.all(
+    [...assets].map(async (a) => {
+      try {
+        if (await statics.match(a)) return;
+        const res = await fetch(a);
+        if (res.ok) await statics.put(a, res);
+      } catch {}
+    }),
+  );
+  await trim(statics, MAX_STATIC);
 }
 
 /** One saved copy per page and query (e.g. /progress?exercise=…), without the hash. */
