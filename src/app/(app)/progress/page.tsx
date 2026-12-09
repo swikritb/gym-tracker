@@ -54,7 +54,7 @@ async function Progress({ searchParams }: { searchParams: PageProps<"/progress">
 
   return (
     <div className="flex flex-col gap-4">
-      <nav aria-label="Exercises" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
+      <nav aria-label="Exercises" className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] fade-x sm:mx-0 sm:flex-wrap sm:px-0">
         {exercises.map((e) => (
           <Link
             key={e.id}
@@ -62,7 +62,7 @@ async function Progress({ searchParams }: { searchParams: PageProps<"/progress">
             scroll={false}
             aria-current={e.id === current.id ? "page" : undefined}
             className={cn(
-              "flex h-10 shrink-0 items-center rounded-[2px] border px-3.5 text-[13px] transition-colors",
+              "block h-10 max-w-56 shrink-0 truncate rounded-[2px] border px-3.5 text-[13px] leading-[38px] transition-colors",
               e.id === current.id ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:text-text",
             )}
           >
@@ -72,7 +72,7 @@ async function Progress({ searchParams }: { searchParams: PageProps<"/progress">
       </nav>
 
       <Card aria-labelledby="ex-h">
-        <h2 id="ex-h" className="mb-4 text-xl font-semibold">
+        <h2 id="ex-h" className="mb-4 text-xl font-semibold wrap-anywhere">
           {current.name}
         </h2>
         <dl className="mb-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -95,7 +95,7 @@ async function Progress({ searchParams }: { searchParams: PageProps<"/progress">
             History
           </h2>
           <span className="text-[13px] text-muted">
-            {prCount} {prCount === 1 ? "record" : "records"}
+            {history.length} {history.length === 1 ? "session" : "sessions"} · {prCount} {prCount === 1 ? "PR" : "PRs"}
           </span>
         </div>
         <table className="w-full border-collapse text-sm">

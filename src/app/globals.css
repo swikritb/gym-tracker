@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* `keyboard:hidden` — while a text field has focus on a touch screen (see KeyboardWatcher). */
+@custom-variant keyboard (:root[data-keyboard] &);
+
 /* ------------------------------------------------------------------
    Design tokens — "Blueprint Athletic"
    ------------------------------------------------------------------ */
@@ -27,18 +30,50 @@
   /* A few pulses, then still: an endless animation keeps phones repainting. */
   --animate-ping-soft: ping-soft 2.2s var(--ease-out-expo) 3;
   --animate-toast: rise 0.45s var(--ease-out-expo) both;
+  /* Bottom sheets slide up from the edge on phones, like a native drawer. */
+  --animate-sheet: sheet-up 0.34s var(--ease-out-expo) backwards; /* not `both`: the swipe-to-close drag sets transform afterwards */
+  --animate-fade: fade 0.25s ease-out both;
 
   @keyframes rise {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: none; }
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
   }
   @keyframes draw {
-    from { transform: scaleX(0); }
-    to { transform: scaleX(1); }
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
   }
   @keyframes ping-soft {
-    0% { transform: scale(1); opacity: 0.9; }
-    100% { transform: scale(3.2); opacity: 0; }
+    0% {
+      transform: scale(1);
+      opacity: 0.9;
+    }
+    100% {
+      transform: scale(3.2);
+      opacity: 0;
+    }
   }
 }
 
@@ -47,6 +82,15 @@
     color-scheme: dark;
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+  }
+  /* Native-feeling taps: no double-tap zoom delay, no text selection on long-press. */
+  button,
+  [role="button"],
+  summary,
+  label:has(> input[type="file"]) {
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
   }
   body {
     background: var(--color-bg);
@@ -131,18 +175,22 @@
 
   /* Diagonal hatch used for rest days */
   .hatch {
-    background-image: repeating-linear-gradient(
-      135deg,
-      rgb(232 240 224 / 0.16) 0 2px,
-      transparent 2px 5px
-    );
+    background-image: repeating-linear-gradient(135deg, rgb(232 240 224 / 0.16) 0 2px, transparent 2px 5px);
   }
   .hatch-soft {
-    background-image: repeating-linear-gradient(
-      135deg,
-      rgb(232 240 224 / 0.035) 0 6px,
-      transparent 6px 12px
-    );
+    background-image: repeating-linear-gradient(135deg, rgb(232 240 224 / 0.035) 0 6px, transparent 6px 12px);
+  }
+
+  /* Sideways chip scroller on phones: fade the right edge so it reads as "swipe for more". */
+  .fade-x {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
+  }
+  @media (min-width: 640px) {
+    .fade-x {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
   }
 
   .skeleton {
@@ -152,8 +200,12 @@
     border-radius: 3px;
   }
   @keyframes shimmer {
-    from { background-position: 200% 0; }
-    to { background-position: -200% 0; }
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
   }
 }
 
@@ -173,11 +225,13 @@
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(90deg, rgb(200 255 58 / 0.05) 1px, transparent 1px),
-    linear-gradient(rgb(200 255 58 / 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(232 240 224 / 0.04) 1px, transparent 1px),
-    linear-gradient(rgb(232 240 224 / 0.04) 1px, transparent 1px);
-  background-size: 128px 128px, 128px 128px, 32px 32px, 32px 32px;
+    linear-gradient(90deg, rgb(200 255 58 / 0.05) 1px, transparent 1px), linear-gradient(rgb(200 255 58 / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(232 240 224 / 0.04) 1px, transparent 1px), linear-gradient(rgb(232 240 224 / 0.04) 1px, transparent 1px);
+  background-size:
+    128px 128px,
+    128px 128px,
+    32px 32px,
+    32px 32px;
   background-position: -1px -1px;
 }
 .bg-blueprint .spot {
@@ -193,7 +247,9 @@
   mask-image: radial-gradient(240px circle at var(--mx, 72%) var(--my, 18%), #000 0%, rgb(0 0 0 / 0.35) 45%, transparent 72%);
 }
 @media (hover: hover) and (pointer: fine) {
-  .bg-blueprint .spot { display: block; }
+  .bg-blueprint .spot {
+    display: block;
+  }
 }
 .bg-blueprint .glow {
   position: absolute;
@@ -206,7 +262,9 @@
 }
 /* Drift only on desktops: on phones it keeps the GPU busy for a whole workout. */
 @media (hover: hover) and (pointer: fine) {
-  .bg-blueprint .glow { animation: drift 28s ease-in-out infinite; }
+  .bg-blueprint .glow {
+    animation: drift 28s ease-in-out infinite;
+  }
 }
 .bg-blueprint .vignette {
   position: absolute;
@@ -214,12 +272,19 @@
   background: radial-gradient(120% 90% at 50% 0%, transparent 40%, rgb(5 6 5 / 0.85) 100%);
 }
 @keyframes drift {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(8vw, 6vh); }
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(8vw, 6vh);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;

@@ -251,6 +251,10 @@ function DayTitleForm({ weekday, title }: { weekday: Weekday; title: string | nu
         onChange={(e) => setValue(e.target.value)}
         maxLength={40}
         placeholder="Name this day — e.g. Push, Legs"
+        autoCapitalize="words"
+        autoCorrect="off"
+        spellCheck={false}
+        enterKeyHint="done"
         className={inputClass}
       />
       {dirty && (
@@ -293,6 +297,9 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search your exercises"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="search"
           aria-label="Search your exercises"
           className={inputClass}
         />
@@ -316,8 +323,8 @@ function LibraryPicker({ weekday, library, onDay, onDone }: { weekday: Weekday; 
                 onChange={() => toggle(e.id)}
                 className="size-4 accent-[var(--color-accent)]"
               />
-              <span className="flex-1">
-                <span className="block font-semibold">{e.name}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold wrap-anywhere">{e.name}</span>
                 <span className="text-[13px] text-muted">{formatTarget(e.targetSets, e.repMin, e.repMax)}</span>
               </span>
               {isOn && <span className="label">Already added</span>}

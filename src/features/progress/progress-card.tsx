@@ -23,7 +23,7 @@ export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
         </h2>
         {lifts.length > 1 && (
           <div
-            className="-mx-5 flex w-[calc(100%+2.5rem)] gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:flex-wrap sm:px-0"
+            className="-mx-5 flex w-[calc(100%+2.5rem)] gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] fade-x sm:mx-0 sm:w-auto sm:flex-wrap sm:px-0"
             role="group"
             aria-label="Choose exercise"
           >
@@ -34,7 +34,7 @@ export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
                 onClick={() => setSelectedId(l.id)}
                 aria-pressed={l.id === lift?.id}
                 className={cn(
-                  "h-10 shrink-0 rounded-[2px] border px-3.5 text-[13px] transition-colors",
+                  "h-10 max-w-56 shrink-0 truncate rounded-[2px] border px-3.5 text-[13px] transition-colors",
                   l.id === lift?.id ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:text-text",
                 )}
               >

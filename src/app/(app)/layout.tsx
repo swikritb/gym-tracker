@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { BottomNav, SideRail } from "@/components/layout/nav";
 import { requireUser } from "@/lib/supabase/server";
+import { KeyboardWatcher } from "@/components/layout/keyboard-watcher";
 import { PullToRefresh } from "@/components/layout/pull-to-refresh";
 import { SyncStatus } from "@/features/workout/sync-status";
 
@@ -11,6 +12,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <Sync />
       </Suspense>
       <PullToRefresh />
+      <KeyboardWatcher />
       <SideRail />
       <main
         id="main"

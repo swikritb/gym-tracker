@@ -1,8 +1,9 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useState, useTransition } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { ImageIcon } from "@/components/icons";
 import { Photo } from "@/components/ui/photo";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Field, FormMessage, Input, inputClass } from "@/components/ui/field";
 import { cn } from "@/components/ui/cn";
 import { initialFormState } from "@/lib/action-state";
@@ -36,6 +37,10 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
   const [deleteError, setDeleteError] = useState<string>();
   const [preparing, setPreparing] = useState(false);
   const [photoError, setPhotoError] = useState<string>();
+  // Preview of a newly picked photo (object URL), before it's uploaded.
+  const [picked, setPicked] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => () => void (picked && URL.revokeObjectURL(picked)), [picked]);
   const [name, setName] = useState(exercise?.name ?? "");
   const [adding, startAdding] = useTransition();
   const [addError, setAddError] = useState<string>();
@@ -112,6 +117,9 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Bench Press"
           autoComplete="off"
+          autoCapitalize="words"
+          autoCorrect="off"
+          spellCheck={false}
           aria-invalid={Boolean(errors.name)}
         />
       </Field>
@@ -193,22 +201,57 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
         hint="JPG, PNG or WebP. Large photos are shrunk automatically."
         error={photoError ? [photoError] : undefined}
       >
-        {imageUrl && !removeImage && (
-          <div className="mb-2 flex items-center gap-3">
+        <div className="flex items-center gap-3">
+          {picked ? (
+            // eslint-disable-next-line @next/next/no-img-element -- local preview of a picked file
+            <img src={picked} alt="" className="size-16 shrink-0 rounded-[3px] border border-line-strong object-cover" />
+          ) : imageUrl && !removeImage ? (
             <Photo src={imageUrl} size={64} />
-            <button type="button" onClick={() => setRemoveImage(true)} className="text-sm text-muted underline underline-offset-4 hover:text-danger">
-              Remove photo
-            </button>
+          ) : (
+            <span className="grid size-16 shrink-0 place-items-center rounded-[3px] border border-dashed border-line-strong text-muted">
+              <ImageIcon size={22} />
+            </span>
+          )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <label
+              htmlFor="ex-image"
+              className={cn(buttonClass("ghost"), "min-h-11 cursor-pointer px-4 has-focus-visible:outline-2 has-focus-visible:outline-accent")}
+            >
+              {picked || (imageUrl && !removeImage) ? "Change photo" : "Choose photo"}
+              <input
+                ref={fileRef}
+                id="ex-image"
+                name="image"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  setPhotoError(undefined);
+                  setPicked(file ? URL.createObjectURL(file) : null);
+                  if (file) setRemoveImage(false); // a new photo replaces the old one
+                }}
+              />
+            </label>
+            {(picked || (imageUrl && !removeImage)) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (picked) {
+                    setPicked(null);
+                    if (fileRef.current) fileRef.current.value = "";
+                  } else {
+                    setRemoveImage(true);
+                  }
+                }}
+                className="min-h-11 text-sm text-muted underline underline-offset-4 hover:text-danger"
+              >
+                Remove
+              </button>
+            )}
           </div>
-        )}
+        </div>
         <input type="hidden" name="removeImage" value={removeImage ? "true" : "false"} />
-        <input
-          id="ex-image"
-          name="image"
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          className="text-sm text-muted file:mr-3 file:h-10 file:rounded-[3px] file:border file:border-line-strong file:bg-transparent file:px-3 file:text-text"
-        />
       </Field>
 
       <FormMessage ok={state.ok} message={state.message} />

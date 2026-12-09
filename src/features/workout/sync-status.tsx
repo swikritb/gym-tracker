@@ -24,7 +24,7 @@ export function SyncStatus({ userId }: { userId: string }) {
   return (
     <div
       role="status"
-      className="fixed inset-x-0 top-0 z-50 border-b border-line bg-surface-solid/95 px-4 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 text-center text-[13px] text-muted backdrop-blur-md"
+      className="fixed inset-x-0 top-0 z-50 border-b border-line bg-surface-solid/95 px-4 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 text-center text-[13px] text-muted sm:backdrop-blur-md"
     >
       <span className={online ? "text-accent" : "text-text"}>{text}</span>
     </div>

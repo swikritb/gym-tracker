@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckIcon, TrophyIcon, XIcon } from "@/components/icons";
+import { buzz } from "@/lib/haptics";
 import { cn } from "./cn";
 
 export type ToastMessage = {
@@ -22,6 +23,7 @@ export function useToast(timeout = 3200) {
     (message: ToastMessage) => {
       if (timer.current) clearTimeout(timer.current);
       setToast(message);
+      buzz(message.tone === "error" ? [30, 50, 30] : message.tone === "done" ? 10 : [15, 40, 15]);
       timer.current = setTimeout(() => setToast(null), message.action ? Math.max(timeout, 6000) : timeout);
     },
     [timeout],
@@ -38,11 +40,15 @@ export function useToast(timeout = 3200) {
   return { toast, show, dismiss };
 }
 
-export function Toast({ toast, onDismiss }: { toast: ToastMessage | null; onDismiss: () => void }) {
+/** `raised`: sits higher on phones, above a sticky bar at the bottom of the page. */
+export function Toast({ toast, onDismiss, raised = false }: { toast: ToastMessage | null; onDismiss: () => void; raised?: boolean }) {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 flex justify-center md:inset-x-auto md:right-7 md:bottom-7"
+      className={cn(
+        "pointer-events-none fixed inset-x-4 z-40 flex justify-center md:inset-x-auto md:right-7 md:bottom-7",
+        raised ? "bottom-[calc(9.5rem+env(safe-area-inset-bottom))]" : "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]",
+      )}
     >
       {toast && (
         <div
