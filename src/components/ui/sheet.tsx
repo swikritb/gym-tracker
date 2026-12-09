@@ -57,6 +57,11 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     const vv = window.visualViewport;
     if (!open || !vv) return;
     const update = () => {
+      // Pinch-zoomed: the visual viewport shrinks without any keyboard; leave the sheet alone.
+      if (vv.scale > 1.01) {
+        setKeyboard(0);
+        return;
+      }
       setKeyboard(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
       setVisible(Math.round(vv.height));
     };

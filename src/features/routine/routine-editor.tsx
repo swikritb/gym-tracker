@@ -101,7 +101,7 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
           </div>
         </div>
 
-        {!isRest && <DayTitleForm key={selected} weekday={selected} title={day.title} />}
+        {!isRest && <DayTitleForm key={`title-${selected}`} weekday={selected} title={day.title} />}
 
         {isRest ? (
           <div className="hatch-soft my-2 rounded-[3px] border border-dashed border-line-strong px-5 py-8 text-center">
@@ -109,9 +109,8 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
             <p className="mx-auto mt-1 max-w-xs text-sm text-muted">Scheduled rest never breaks your streak.</p>
           </div>
         ) : (
-          // Remounts with the server's order whenever it changes (after a save, add or remove).
           <DayList
-            key={`${selected}:${day.items.map((i) => i.itemId).join()}`}
+            key={`list-${selected}`}
             weekday={selected}
             items={day.items}
             imageUrls={imageUrls}
@@ -185,12 +184,25 @@ function DayList({
   onRemoved: (exercise: Exercise, index: number) => void;
 }) {
   const [items, setItems] = useState(initial);
-  const [drag, setDrag] = useState<Drag | null>(null);
+  // New order from the server (after a save, add or remove): show it. Not a remount,
+  // so a focused grip keeps focus between arrow-key moves.
+  const [base, setBase] = useState(initial);
+  if (initial !== base) {
+    setBase(initial);
+    setItems(initial);
+  }
+  const [drag, setDragState] = useState<Drag | null>(null);
+  // Mirrored in a ref: a fast flick's move/release can arrive before React re-renders.
+  const dragRef = useRef<Drag | null>(null);
+  const setDrag = (d: Drag | null) => {
+    dragRef.current = d;
+    setDragState(d);
+  };
   const [saving, start] = useTransition();
   const [error, setError] = useState<string>();
   const rows = useRef<(HTMLLIElement | null)[]>([]);
   // Measured at pick-up: where each row sits on the page.
-  const geo = useRef<{ tops: number[]; heights: number[]; startY: number; startScroll: number; pointerY: number } | null>(null);
+  const geo = useRef<{ tops: number[]; heights: number[]; startY: number; startScroll: number; pointerY: number; moved: boolean } | null>(null);
   const frame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
@@ -200,7 +212,7 @@ function DayList({
     start(async () => {
       const res = await callAction(() => reorderDay({ weekday, ids: next.map((i) => i.itemId) }), { ok: false, message: OFFLINE_MESSAGE });
       if (!res.ok) {
-        setItems(initial); // back to the saved order
+        setItems(base); // back to the saved order
         setError(res.message ?? "Couldn't save the order.");
       }
     });
@@ -215,10 +227,8 @@ function DayList({
     let over = index;
     while (over < items.length - 1 && center > g.tops[over + 1]! + g.heights[over + 1]! / 2) over++;
     while (over > 0 && center < g.tops[over - 1]! + g.heights[over - 1]! / 2) over--;
-    setDrag((d) => {
-      if (d && d.over !== over) buzz(6);
-      return { index, over, dy, h: g.heights[index]! };
-    });
+    if (dragRef.current && dragRef.current.over !== over) buzz(6);
+    setDrag({ index, over, dy, h: g.heights[index]! });
   }
 
   const onDown = (e: PointerEvent<HTMLButtonElement>, index: number) => {
@@ -226,7 +236,9 @@ function DayList({
     e.preventDefault();
     try {
       e.currentTarget.setPointerCapture(e.pointerId); // keep getting moves when the finger leaves the grip
-    } catch {}
+    } catch {
+      return; // without capture the release could be missed and the drag would stick
+    }
     const rects = rows.current.slice(0, items.length).map((r) => r!.getBoundingClientRect());
     geo.current = {
       tops: rects.map((r) => r.top + window.scrollY),
@@ -234,6 +246,7 @@ function DayList({
       startY: e.clientY,
       startScroll: window.scrollY,
       pointerY: e.clientY,
+      moved: false,
     };
     setDrag({ index, over: index, dy: 0, h: rects[index]!.height });
     buzz(12);
@@ -241,6 +254,11 @@ function DayList({
     const tick = () => {
       const g = geo.current;
       if (!g) return;
+      if (!g.moved) {
+        // Edge scrolling only once the row is actually being dragged (not a press near the bottom).
+        frame.current = requestAnimationFrame(tick);
+        return;
+      }
       const edge = 90;
       const speed =
         g.pointerY < edge ? -(edge - g.pointerY) / 6 : g.pointerY > window.innerHeight - edge - 70 ? (g.pointerY - (window.innerHeight - edge - 70)) / 6 : 0;
@@ -253,17 +271,19 @@ function DayList({
     frame.current = requestAnimationFrame(tick);
   };
   const onMove = (e: PointerEvent<HTMLButtonElement>, index: number) => {
-    if (!geo.current || drag?.index !== index) return;
+    if (!geo.current || dragRef.current?.index !== index) return;
     geo.current.pointerY = e.clientY;
+    if (Math.abs(e.clientY - geo.current.startY) > 8) geo.current.moved = true;
     follow(index);
   };
   /** Let go: save the new place. Cancelled (call, system gesture): the row goes back, nothing saved. */
   const onUp = (commit: boolean) => {
     cancelAnimationFrame(frame.current);
     geo.current = null;
-    const d = drag;
+    const d = dragRef.current;
+    if (!d) return;
     setDrag(null);
-    if (!commit || !d || d.over === d.index) return;
+    if (!commit || d.over === d.index) return;
     const next = [...items];
     const [moved] = next.splice(d.index, 1);
     next.splice(d.over, 0, moved!);
@@ -274,6 +294,7 @@ function DayList({
     const to = e.key === "ArrowUp" ? index - 1 : e.key === "ArrowDown" ? index + 1 : -1;
     if (to < 0 || to >= items.length) return;
     e.preventDefault();
+    if (saving) return; // one save at a time, so positions never mix
     const next = [...items];
     [next[index], next[to]] = [next[to]!, next[index]!];
     save(next);
@@ -308,13 +329,14 @@ function DayList({
               dragging={dragging}
               style={{
                 transform: dragging ? `translateY(${drag.dy}px) scale(1.02)` : `translateY(${shift(index)}px)`,
-                transition: dragging ? "none" : drag ? "transform 160ms ease-out" : "none",
+                transition: dragging ? "opacity 150ms" : drag ? "opacity 150ms, transform 160ms ease-out" : "opacity 150ms",
               }}
               grip={{
                 onPointerDown: (e) => onDown(e, index),
                 onPointerMove: (e) => onMove(e, index),
                 onPointerUp: () => onUp(true),
                 onPointerCancel: () => onUp(false),
+                onLostPointerCapture: () => onUp(false), // after a normal release this is a no-op
                 onKeyDown: (e) => onKey(e, index),
               }}
               onEdit={() => onEdit(item.exercise)}
@@ -352,6 +374,7 @@ function RoutineRow({
     onPointerMove: (e: PointerEvent<HTMLButtonElement>) => void;
     onPointerUp: () => void;
     onPointerCancel: () => void;
+    onLostPointerCapture: () => void;
     onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
   };
   onEdit: () => void;
