@@ -15,12 +15,7 @@ export function formatTarget(sets: number, repMin: number, repMax: number): stri
 export function initials(name: string | null | undefined, fallback = "?"): string {
   if (!name) return fallback;
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  return (
-    parts
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase() ?? "")
-      .join("") || fallback
-  ).slice(0, 2);
+  return (parts.slice(0, 2).map((p) => p[0]?.toUpperCase() ?? "").join("") || fallback).slice(0, 2);
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {

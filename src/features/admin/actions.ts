@@ -18,7 +18,9 @@ const NO_KEY = "Add SUPABASE_SECRET_KEY to the server environment to enable this
  * Shared guard for every admin action: signed in, admin, valid target, and
  * never yourself (so an admin can't lock themselves out).
  */
-type Guarded = { ok: false; message: string } | { ok: true; supabase: Awaited<ReturnType<typeof requireUser>>["supabase"]; userId: string; targetId: string };
+type Guarded =
+  | { ok: false; message: string }
+  | { ok: true; supabase: Awaited<ReturnType<typeof requireUser>>["supabase"]; userId: string; targetId: string };
 
 async function guard(targetId: unknown): Promise<Guarded> {
   const { supabase, userId } = await requireUser();
