@@ -63,11 +63,11 @@ export async function Dashboard() {
             />
           )}
         </Card>
-        <InstallCard variant="banner" />
         <div className="grid gap-4 md:col-span-12 md:grid-cols-2 lg:col-span-4 lg:grid-cols-1 lg:content-start">
           <StreakCard streak={data.streak} strip={data.strip} />
           <BodyWeightCard stats={data.bodyWeight} today={data.today} />
         </div>
+        <InstallCard variant="banner" />
         <WeekStrip week={data.week} />
         <ProgressCard lifts={data.lifts} />
         <RecentPRs records={data.records} />

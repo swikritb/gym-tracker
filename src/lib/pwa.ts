@@ -77,6 +77,7 @@ export async function promptInstall() {
  * Service worker + update prompt
  * ------------------------------------------------------------------------- */
 const waitingWorker = store<ServiceWorker | null>(null);
+let watchingUpdates = false;
 
 export const useUpdateReady = () =>
   useSyncExternalStore(
@@ -95,6 +96,8 @@ export async function registerServiceWorker() {
     const check = () => {
       // Installed while an older version controls the page: a real update.
       if (worker.state === "installed" && navigator.serviceWorker.controller) waitingWorker.set(worker);
+      // Thrown away (a newer one replaced it): nothing to offer.
+      if (worker.state === "redundant" && waitingWorker.get() === worker) waitingWorker.set(null);
     };
     check();
     worker.addEventListener("statechange", check);
@@ -102,17 +105,21 @@ export async function registerServiceWorker() {
   track(reg.waiting);
   reg.addEventListener("updatefound", () => track(reg.installing));
 
-  // Look for a new deploy whenever the app comes back into view.
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") reg.update().catch(() => {});
-  });
+  // Look for a new deploy whenever the app comes back into view (one listener per page).
+  if (!watchingUpdates) {
+    watchingUpdates = true;
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") reg.update().catch(() => {});
+    });
+  }
   return reg;
 }
 
 /** Switch to the new version and reload once it has taken over. */
 export function applyUpdate() {
   const worker = waitingWorker.get();
-  if (!worker) return location.reload();
+  // Already taken over (e.g. "Reload" tapped in another window): just reload.
+  if (!worker || worker.state !== "installed") return location.reload();
   let reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (reloaded) return;
@@ -165,18 +172,15 @@ export async function requestNotifications() {
   return result;
 }
 
-/** A system notification, only when the app isn't on screen (otherwise the in-app toast is enough). */
-export async function notifyIfHidden(title: string, body: string) {
-  if (typeof document === "undefined" || document.visibilityState === "visible") return;
-  if (!("Notification" in window) || Notification.permission !== "granted" || !("serviceWorker" in navigator)) return;
-  const reg = await navigator.serviceWorker.ready;
-  await reg.showNotification(title, {
-    body,
-    tag: "rest", // replaces the previous one instead of stacking
-    icon: "/icons/192",
-    badge: "/icons/192",
-    data: { url: "/" },
-  });
+/**
+ * Rest-timer alert, kept by the service worker: the page's own timers pause
+ * while the phone is locked. `at` = when rest ends; null cancels it. The worker
+ * skips the alert if the app is on screen at that moment.
+ */
+export async function scheduleRestAlert(at: number | null) {
+  if (!("serviceWorker" in navigator) || !("Notification" in window) || Notification.permission !== "granted") return;
+  const reg = await navigator.serviceWorker.getRegistration();
+  reg?.active?.postMessage(at === null ? { type: "REST_CANCEL" } : { type: "REST", at });
 }
 
 function noop() {

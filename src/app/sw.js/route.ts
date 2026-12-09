@@ -3,12 +3,16 @@
  * below changes), so an open app notices a new deploy and offers to reload.
  *
  * What it does:
- * - App files (/_next/static, icons): cache-first; they never change once built.
+ * - App files (/_next/static): cache-first; they never change once built.
+ *   Icons/launch screens: saved copy first, refreshed in the background.
  * - Pages: network first; the last copy of each is kept so the app still opens
- *   with no signal (falls back to Home, then to a small offline page).
+ *   with no signal (falls back to Home, then to a small offline page). A very
+ *   slow load shows the saved copy while the new one keeps loading.
+ * - Rest-timer alert while the app is in the background (REST message).
  * - Everything else (Server Actions, RSC requests, auth): untouched.
- * The page caches hold the signed-in user's data, so they're cleared on
- * sign-out (see clearAppCaches in src/lib/pwa.ts).
+ * The page cache holds the signed-in user's data, so it's cleared on sign-out,
+ * when a page redirects to /login, on the login page, and when another
+ * account signs in (see src/lib/pwa.ts).
  */
 const VERSION = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.VERCEL_DEPLOYMENT_ID ?? "dev";
 
@@ -17,7 +21,11 @@ const VERSION = ${JSON.stringify(VERSION)};
 const STATIC = "repslift-static";
 const PAGES = "repslift-pages";
 const MAX_STATIC = 300;
+const MAX_PAGES = 60;
+/** After this long, show the saved copy while the network keeps loading (and saves) the new one. */
 const PAGE_TIMEOUT = 6000;
+/** Pages that never fall back to the cached Home (signed-out pages). */
+const PUBLIC = ["/login", "/signup", "/forgot-password", "/recover", "/privacy", "/terms"];
 
 const OFFLINE_HTML = \`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0b0a"><title>Offline · RepsLift</title></head>
 <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0b0a;color:#edefea;font-family:system-ui,sans-serif;text-align:center;padding:24px">
@@ -36,10 +44,40 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+let restAlert = null;
+
 self.addEventListener("message", (event) => {
-  const type = event.data && event.data.type;
-  if (type === "SKIP_WAITING") self.skipWaiting();
-  if (type === "WARM") event.waitUntil(warm(event.data.urls || []));
+  const data = event.data || {};
+  if (data.type === "SKIP_WAITING") self.skipWaiting();
+  if (data.type === "WARM") event.waitUntil(warm(data.urls || []));
+  if (data.type === "CLEAR") event.waitUntil(caches.delete(PAGES));
+  // Rest timer while the app is in the background: the page's own timers get
+  // paused, so the worker keeps the countdown (as long as the phone lets it run).
+  if (data.type === "REST") {
+    if (restAlert) restAlert.cancel();
+    let cancelled = false;
+    let timer;
+    const done = new Promise((resolve) => {
+      timer = setTimeout(resolve, Math.max(0, data.at - Date.now()));
+      restAlert = { cancel() { cancelled = true; clearTimeout(timer); resolve(); } };
+    }).then(async () => {
+      if (cancelled) return;
+      restAlert = null;
+      // App on screen: its own toast and buzz are enough.
+      const windows = await self.clients.matchAll({ type: "window" });
+      if (windows.some((c) => c.visibilityState === "visible")) return;
+      return self.registration.showNotification("Rest over", {
+        body: "Time for the next set",
+        tag: "rest",
+        renotify: true, // buzz again even if the last one is still showing
+        icon: "/icons/192",
+        badge: "/icons/192",
+        data: { url: "/" },
+      });
+    });
+    event.waitUntil(done);
+  }
+  if (data.type === "REST_CANCEL" && restAlert) restAlert.cancel();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -53,38 +91,68 @@ self.addEventListener("fetch", (event) => {
   if (req.headers.get("RSC") || url.searchParams.has("_rsc")) return;
 
   if (req.mode === "navigate") {
-    event.respondWith(page(req));
-  } else if (["/_next/static/", "/icons/", "/splash/", "/apple-icon", "/icon"].some((p) => url.pathname.startsWith(p))) {
-    event.respondWith(cacheFirst(req));
+    event.respondWith(page(event));
+  } else if (url.pathname.startsWith("/_next/static/")) {
+    // Hashed file names: a file never changes once built.
+    event.respondWith(cacheFirst(event));
+  } else if (["/icons/", "/splash/", "/apple-icon", "/icon"].some((p) => url.pathname.startsWith(p))) {
+    // Same name across deploys: show the saved copy, refresh it in the background.
+    event.respondWith(staleWhileRevalidate(event));
   }
 });
 
-async function page(req) {
+async function page(event) {
+  const req = event.request;
+  const url = new URL(req.url);
   const cache = await caches.open(PAGES);
-  try {
-    const res = await withTimeout(fetch(req), PAGE_TIMEOUT);
-    // Only real pages: not redirects (e.g. to /login) or errors.
-    if (res.ok && !res.redirected && res.type === "basic") cache.put(pageKey(req.url), res.clone());
+  const key = pageKey(req.url);
+
+  const network = fetch(req).then(async (res) => {
+    if (res.redirected && new URL(res.url).pathname === "/login") {
+      // Signed out (expired, or signed out elsewhere): this phone must not keep their pages.
+      await caches.delete(PAGES);
+    } else if (res.ok && !res.redirected && res.type === "basic") {
+      await cache.put(key, res.clone());
+      await trim(cache, MAX_PAGES);
+    }
     return res;
+  });
+  // Let the save finish even if the saved copy was shown first.
+  event.waitUntil(network.then(() => {}, () => {}));
+
+  const cached = await cache.match(key);
+  try {
+    if (!cached) return await network;
+    return await Promise.race([network, sleep(PAGE_TIMEOUT).then(() => cached)]);
   } catch {
-    return (
-      (await cache.match(pageKey(req.url))) ||
-      (await cache.match(pageKey(self.location.origin + "/"))) ||
-      new Response(OFFLINE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } })
-    );
+    // Really offline.
+    if (cached) return cached;
+    if (!PUBLIC.includes(url.pathname)) {
+      const home = await cache.match(pageKey(self.location.origin + "/"));
+      if (home) return home;
+    }
+    return new Response(OFFLINE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
 }
 
-async function cacheFirst(req) {
+async function cacheFirst(event) {
   const cache = await caches.open(STATIC);
-  const hit = await cache.match(req);
+  const hit = await cache.match(event.request);
   if (hit) return hit;
-  const res = await fetch(req);
-  if (res.ok && res.type === "basic") {
-    await cache.put(req, res.clone());
-    trim(cache);
-  }
+  const res = await fetch(event.request);
+  if (res.ok && res.type === "basic") event.waitUntil(cache.put(event.request, res.clone()).then(() => trim(cache, MAX_STATIC)));
   return res;
+}
+
+async function staleWhileRevalidate(event) {
+  const cache = await caches.open(STATIC);
+  const hit = await cache.match(event.request);
+  const fresh = fetch(event.request).then(async (res) => {
+    if (res.ok && res.type === "basic") await cache.put(event.request, res.clone());
+    return res;
+  });
+  event.waitUntil(fresh.then(() => {}, () => {}));
+  return hit || fresh;
 }
 
 /** Fetch the main pages once, so they open offline even if not visited yet. */
@@ -100,31 +168,29 @@ async function warm(urls) {
   );
 }
 
-/** One cached copy per page, whatever the query string. */
+/** One saved copy per page and query (e.g. /progress?exercise=…), without the hash. */
 function pageKey(href) {
   const u = new URL(href);
-  return u.origin + u.pathname;
+  return u.origin + u.pathname + u.search;
 }
 
-async function trim(cache) {
+/** Drop the oldest entries beyond \`max\`. */
+async function trim(cache, max) {
   const keys = await cache.keys();
-  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_STATIC))) await cache.delete(k);
+  for (const k of keys.slice(0, Math.max(0, keys.length - max))) await cache.delete(k);
 }
 
-function withTimeout(promise, ms) {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error("timeout")), ms);
-    promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
-  });
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// "Rest over" and other notifications: tapping one opens (or focuses) the app.
+// Tapping a notification opens (or focuses) the app.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       const open = list.find((c) => new URL(c.url).origin === self.location.origin);
-      return open ? open.focus() : self.clients.openWindow(event.notification.data?.url || "/");
+      return open ? open.focus() : self.clients.openWindow((event.notification.data && event.notification.data.url) || "/");
     }),
   );
 });
