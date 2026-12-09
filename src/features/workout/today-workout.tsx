@@ -83,6 +83,9 @@ type Props = {
 
 export function TodayWorkout({ date, timezone, title, initial, initiallyFinished, nextStreak, past = false }: Props) {
   const [rows, setRows] = useState(initial);
+  useEffect(() => {
+    latestRows.current = rows;
+  }, [rows]);
   const [finished, setFinished] = useState(initiallyFinished);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   /** Rest countdown after a tick. */
@@ -98,6 +101,8 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
     };
   }, [restEnd]);
   const { toast, show, dismiss } = useToast();
+  // The latest rows, for a toast's Undo that runs after later edits.
+  const latestRows = useRef<TodayExercise[]>([]);
 
   // Next keeps recently visited pages alive, so coming back to Home reuses this
   // component with fresh server data in `initial` (e.g. an exercise just added
@@ -258,35 +263,64 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
 
   function editSet(row: TodayExercise, i: number, patch: Partial<SetRow>) {
     if (checkNewDay()) return;
-    const old = row.sets[i]!;
     changeSets(
       row,
-      row.sets.map((s, j) => {
-        if (j === i) return { ...s, ...patch };
-        // Change a set's weight or reps and the sets after it that still matched
-        // follow (until ticked), so a new working weight is typed once, not per set.
-        if (j > i && !s.done) {
-          const next = { ...s };
-          if (patch.weight !== undefined && s.weight === old.weight) next.weight = patch.weight;
-          if (patch.reps !== undefined && s.reps === old.reps) next.reps = patch.reps;
-          return next;
-        }
-        return s;
-      }),
+      row.sets.map((s, j) => (j === i ? { ...s, ...patch } : s)),
       "typing",
     );
   }
 
-  /** Every set not ticked yet takes the best weight (reps stay). */
+  /**
+   * Typing a set's weight or reps also changes the later sets that matched it
+   * when the field was entered (and aren't ticked), so a new working weight is
+   * typed once, not per set. Decided on entering the field, so a set that only
+   * matches a half-typed value never follows; a cleared field changes only itself.
+   */
+  const following = useRef<{ rowId: string; i: number; field: "weight" | "reps"; sets: number[] } | null>(null);
+  function startTyping(row: TodayExercise, i: number, field: "weight" | "reps") {
+    const set = row.sets[i]!;
+    const sets = set.done ? [] : row.sets.flatMap((s, j) => (j > i && !s.done && s[field] === set[field] ? [j] : []));
+    following.current = { rowId: row.id, i, field, sets };
+  }
+  function typeSet(row: TodayExercise, i: number, field: "weight" | "reps", value: string) {
+    if (checkNewDay()) return;
+    const f = following.current;
+    const also = f && f.rowId === row.id && f.i === i && f.field === field && value !== "" ? f.sets : [];
+    changeSets(
+      row,
+      row.sets.map((s, j) => (j === i || (also.includes(j) && !s.done) ? { ...s, [field]: value } : s)),
+      "typing",
+    );
+  }
+
+  /** Every set not ticked yet takes the best weight (reps stay); Undo puts them back. */
   function fillBest(row: TodayExercise) {
     if (row.bestKg === null || checkNewDay()) return;
     const weight = String(row.bestKg);
+    const before = row.sets.map((s) => s.weight);
     buzz(8);
     changeSets(
       row,
       row.sets.map((s) => (s.done ? s : { ...s, weight })),
       "now",
     );
+    show({
+      title: `${formatKg(row.bestKg)} kg on every set left`,
+      text: row.name,
+      action: {
+        label: "Undo",
+        // Sets still showing the filled weight (and not ticked since) get theirs back.
+        onClick: () => {
+          const now = latestRows.current.find((r) => r.id === row.id);
+          if (!now) return;
+          changeSets(
+            now,
+            now.sets.map((s, j) => (!s.done && s.weight === weight && before[j] !== undefined ? { ...s, weight: before[j]! } : s)),
+            "now",
+          );
+        },
+      },
+    });
   }
 
   function addSet(row: TodayExercise) {
@@ -439,19 +473,20 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                             autoComplete="off"
                             value={s.weight}
                             placeholder="–"
-                            onChange={(e) => editSet(row, i, { weight: e.target.value })}
+                            onChange={(e) => typeSet(row, i, "weight", e.target.value)}
                             onFocus={(e) => {
                               e.target.select();
                               keepInView(e.target);
+                              startTyping(row, i, "weight");
                             }}
                             onKeyDown={(e) => {
                               if (e.key !== "Enter") return;
                               e.preventDefault();
                               document.getElementById(`r-${row.id}-${i}`)?.focus();
                             }}
-                            className="h-full w-full min-w-0 bg-transparent px-1 text-center font-display sm:text-right text-base tabular-nums min-[360px]:text-lg [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
+                            className="h-full w-full min-w-0 bg-transparent px-1 text-right font-display text-base tabular-nums min-[360px]:text-lg [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
                           />
-                          <span className="pr-1.5 font-mono text-xs text-muted max-sm:hidden">kg</span>
+                          <span className="pr-1.5 font-mono text-xs text-muted max-[359px]:hidden">kg</span>
                         </label>
                         <button
                           type="button"
@@ -477,10 +512,11 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
                           autoComplete="off"
                           value={s.reps}
                           placeholder={row.repMin === row.repMax ? String(row.repMax) : `${row.repMin}–${row.repMax}`}
-                          onChange={(e) => editSet(row, i, { reps: e.target.value.replace(/[^0-9]/g, "") })}
+                          onChange={(e) => typeSet(row, i, "reps", e.target.value.replace(/[^0-9]/g, ""))}
                           onFocus={(e) => {
                             e.target.select();
                             keepInView(e.target);
+                            startTyping(row, i, "reps");
                           }}
                           onKeyDown={(e) => {
                             if (e.key !== "Enter") return;
