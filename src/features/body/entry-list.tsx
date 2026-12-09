@@ -8,6 +8,7 @@ import type { BodyWeightEntry } from "@/lib/body-weight";
 import { formatLong } from "@/lib/dates";
 import { formatKg } from "@/lib/format";
 import { deleteBodyWeight } from "./actions";
+import { callAction, OFFLINE_MESSAGE } from "@/lib/network";
 
 /** Newest-first list of entries. To edit one, log the same date again. */
 export function EntryList({ entries }: { entries: BodyWeightEntry[] }) {
@@ -32,7 +33,7 @@ function Row({ entry }: { entry: BodyWeightEntry }) {
         disabled={pending}
         onClick={() =>
           start(async () => {
-            const res = await deleteBodyWeight(entry.date);
+            const res = await callAction(() => deleteBodyWeight(entry.date), { ok: false, message: OFFLINE_MESSAGE });
             setError(res.ok ? undefined : res.message);
           })
         }

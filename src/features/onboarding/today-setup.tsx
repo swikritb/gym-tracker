@@ -12,6 +12,7 @@ import { WEEKDAY_LONG } from "@/lib/dates";
 import { COMMON_LIFTS, DEFAULT_TARGET, type StarterExercise } from "@/lib/common-lifts";
 import { normalizeExerciseName, sameExerciseName } from "@/lib/exercise-name";
 import { formatTarget } from "@/lib/format";
+import { callAction, OFFLINE_MESSAGE } from "@/lib/network";
 import type { Weekday } from "@/types/domain";
 import { createTodayRoutine } from "./actions";
 
@@ -53,7 +54,7 @@ export function TodaySetup({ firstName, weekday }: { firstName: string | null; w
     submitting.current = true;
     setError(undefined);
     startSaving(async () => {
-      const res = await createTodayRoutine({ exercises: chosen });
+      const res = await callAction(() => createTodayRoutine({ exercises: chosen }), { ok: false, error: OFFLINE_MESSAGE } as const);
       if (res.ok) {
         router.replace("/");
         return; // stay locked while leaving the page

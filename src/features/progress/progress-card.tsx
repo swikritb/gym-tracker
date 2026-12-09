@@ -22,7 +22,11 @@ export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
           </Link>
         </h2>
         {lifts.length > 1 && (
-          <div className="-mx-5 flex w-[calc(100%+2.5rem)] gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:flex-wrap sm:px-0" role="group" aria-label="Choose exercise">
+          <div
+            className="-mx-5 flex w-[calc(100%+2.5rem)] gap-1.5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:w-auto sm:flex-wrap sm:px-0"
+            role="group"
+            aria-label="Choose exercise"
+          >
             {lifts.map((l) => (
               <button
                 key={l.id}
@@ -50,10 +54,11 @@ export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
             <Stat label="Personal best" value={lift.bestKg} accent />
           </div>
           <LineChart
-            points={lift.points.map((p) => ({ label: p.label, value: p.weightKg }))}
+            points={lift.points.map((p) => ({ label: p.label, value: p.weightKg, detail: p.reps ? `× ${p.reps} reps` : undefined }))}
             highlight={lift.bestIndex}
             ariaLabel={`${lift.name}: ${formatKg(lift.points[0]!.weightKg)} kg to ${formatKg(lift.points.at(-1)!.weightKg)} kg over the last ${lift.points.length} sessions`}
           />
+          {lift.points.length === 1 && <p className="mt-2 text-[13px] text-muted">Log {lift.name} again to see a trend line.</p>}
           <table className="mt-5 w-full border-collapse text-sm">
             <thead>
               <tr className="border-b border-line">

@@ -1,8 +1,12 @@
 import { BottomNav, SideRail } from "@/components/layout/nav";
+import { PullToRefresh } from "@/components/layout/pull-to-refresh";
+import { SyncStatus } from "@/features/workout/sync-status";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh">
+      <SyncStatus />
+      <PullToRefresh />
       <SideRail />
       <main
         id="main"

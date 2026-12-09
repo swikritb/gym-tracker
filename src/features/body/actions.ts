@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
+import { toUserMessage } from "@/lib/errors";
 import { fromZodError, type FormState } from "@/lib/action-state";
 import { todayIn } from "@/lib/dates";
 import { requireUser } from "@/lib/supabase/server";
@@ -12,7 +13,10 @@ import { getProfile } from "@/services/profile";
 export async function logBodyWeight(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = bodyWeightSchema.safeParse({
     date: formData.get("date") ?? undefined,
-    weightKg: String(formData.get("weightKg") ?? "").trim().replace(",", ".") || undefined,
+    weightKg:
+      String(formData.get("weightKg") ?? "")
+        .trim()
+        .replace(",", ".") || undefined,
   });
   if (!parsed.success) return fromZodError(parsed.error);
   const { weightKg } = parsed.data;
@@ -31,7 +35,7 @@ export async function logBodyWeight(_prev: FormState, formData: FormData): Promi
     if (error) throw new Error(error.message);
   } catch (e) {
     unstable_rethrow(e);
-    return { ok: false, message: e instanceof Error ? e.message : "Couldn't save. Try again." };
+    return { ok: false, message: toUserMessage(e, "Couldn't save. Try again.") };
   }
   revalidateBody();
   return { ok: true, message: "Saved" };
@@ -46,7 +50,7 @@ export async function deleteBodyWeight(date: string): Promise<{ ok: boolean; mes
     if (error) throw new Error(error.message);
   } catch (e) {
     unstable_rethrow(e);
-    return { ok: false, message: e instanceof Error ? e.message : "Couldn't delete. Try again." };
+    return { ok: false, message: toUserMessage(e, "Couldn't delete. Try again.") };
   }
   revalidateBody();
   return { ok: true };

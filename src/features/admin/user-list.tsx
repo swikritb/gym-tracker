@@ -6,6 +6,7 @@ import { cn } from "@/components/ui/cn";
 import { inputClass } from "@/components/ui/field";
 import { Toast, useToast } from "@/components/ui/toast";
 import type { AdminUser } from "@/services/admin";
+import { callAction, OFFLINE_MESSAGE } from "@/lib/network";
 import { deleteUserAccount, sendUserPasswordReset, setUserAdmin, setUserDisabled, type AdminResult } from "./actions";
 
 const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -35,7 +36,12 @@ export function UserList({ users, currentUserId }: { users: AdminUser[]; current
       ) : (
         <ul className="border-t border-line">
           {shown.map((u) => (
-            <UserRow key={u.id} user={u} isSelf={u.id === currentUserId} onResult={(r) => show({ title: r.ok ? "Done" : "Not done", text: r.message, tone: r.ok ? "accent" : "error" })} />
+            <UserRow
+              key={u.id}
+              user={u}
+              isSelf={u.id === currentUserId}
+              onResult={(r) => show({ title: r.ok ? "Done" : "Not done", text: r.message, tone: r.ok ? "accent" : "error" })}
+            />
           ))}
         </ul>
       )}
@@ -51,7 +57,7 @@ function UserRow({ user, isSelf, onResult }: { user: AdminUser; isSelf: boolean;
 
   const act = (fn: () => Promise<AdminResult>, confirmText?: string) => {
     if (confirmText && !window.confirm(confirmText)) return;
-    start(async () => onResult(await fn()));
+    start(async () => onResult(await callAction(fn, { ok: false, message: OFFLINE_MESSAGE })));
   };
 
   return (

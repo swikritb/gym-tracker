@@ -4,10 +4,14 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage, Input, inputClass } from "@/components/ui/field";
 import { initialFormState } from "@/lib/action-state";
+import { guardForm } from "@/lib/network";
 import { updateProfile } from "./actions";
 
+// A lost connection shows a message instead of the error page.
+const guardedUpdateProfile = guardForm(updateProfile);
+
 export function ProfileForm({ displayName, timezone, timezones }: { displayName: string; timezone: string; timezones: string[] }) {
-  const [state, action, pending] = useActionState(updateProfile, initialFormState);
+  const [state, action, pending] = useActionState(guardedUpdateProfile, initialFormState);
   const [tz, setTz] = useState(timezone);
   const errors = state.fieldErrors ?? {};
   const options = timezones.includes(tz) ? timezones : [tz, ...timezones];
@@ -22,7 +26,11 @@ export function ProfileForm({ displayName, timezone, timezones }: { displayName:
         htmlFor="timezone"
         error={errors.timezone}
         hint={
-          <button type="button" className="underline underline-offset-4 hover:text-accent" onClick={() => setTz(Intl.DateTimeFormat().resolvedOptions().timeZone)}>
+          <button
+            type="button"
+            className="underline underline-offset-4 hover:text-accent"
+            onClick={() => setTz(Intl.DateTimeFormat().resolvedOptions().timeZone)}
+          >
             Use this device’s timezone
           </button>
         }

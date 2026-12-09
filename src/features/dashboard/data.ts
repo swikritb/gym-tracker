@@ -67,27 +67,45 @@ export async function getDashboardData() {
   const { today, trainedDates: trained } = stats;
   const todayWeekday = weekdayOf(today);
   const todayRoutine = routine[todayWeekday]!;
-  const finished = todayRoutine.exercises.length > 0 && stats.finishedToday;
+  const finished = stats.finishedToday;
 
   // ---- today's workout
   const todayLogs = new Map(stats.todayLogs.map((l) => [l.exerciseId, l]));
-  const exercises: TodayExercise[] = todayRoutine.exercises.map((e) => {
-    const log = todayLogs.get(e.id);
-    const lastKg = stats.lastBefore.get(e.id) ?? null;
-    const bestKg = stats.bestBefore.get(e.id) ?? null;
-    const sets = initialSets(e.targetSets, log, stats.lastSessions.get(e.id));
-    return {
-      id: e.id,
-      name: e.name,
-      target: formatTarget(e.targetSets, e.repMin, e.repMax),
-      repMin: e.repMin,
-      repMax: e.repMax,
-      lastKg,
-      bestKg,
-      sets,
-      isNewPr: bestKg !== null && sets.some((s) => s.done && Number(s.weight) > bestKg),
-    };
-  });
+  const toToday = (list: typeof todayRoutine.exercises): TodayExercise[] =>
+    list.map((e) => {
+      const log = todayLogs.get(e.id);
+      const lastKg = stats.lastBefore.get(e.id) ?? null;
+      const bestKg = stats.bestBefore.get(e.id) ?? null;
+      const sets = initialSets(e.targetSets, log, stats.lastSessions.get(e.id));
+      return {
+        id: e.id,
+        name: e.name,
+        target: formatTarget(e.targetSets, e.repMin, e.repMax),
+        repMin: e.repMin,
+        repMax: e.repMax,
+        lastKg,
+        bestKg,
+        sets,
+        isNewPr: bestKg !== null && sets.some((s) => s.done && Number(s.weight) > bestKg),
+      };
+    });
+  const exercises = toToday(todayRoutine.exercises);
+
+  // ---- rest day: any training day's workout can be done today instead
+  const restOptions =
+    todayRoutine.exercises.length > 0
+      ? []
+      : routine
+          .filter((d) => d.exercises.length > 0)
+          .map((d) => ({ weekday: d.weekday, short: WEEKDAY_SHORT[d.weekday]!, title: dayLabel(d), exercises: toToday(d.exercises) }));
+  // Already logged something today: reopen the day that matches it best.
+  const restPick =
+    stats.todayLogs.length === 0
+      ? null
+      : (restOptions
+          .map((o) => ({ weekday: o.weekday, hits: o.exercises.filter((e) => todayLogs.has(e.id)).length }))
+          .sort((a, b) => b.hits - a.hits)
+          .find((o) => o.hits > 0)?.weekday ?? null);
 
   // ---- streak
   const streakInput: StreakInput = {
@@ -144,6 +162,8 @@ export async function getDashboardData() {
     hasRoutine: routine.some((d) => d.exercises.length > 0),
     isRestDay: todayRoutine.exercises.length === 0,
     exercises,
+    restOptions,
+    restPick,
     finished,
     streak,
     strip,

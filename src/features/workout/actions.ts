@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
+import { toUserMessage, UserError } from "@/lib/errors";
 import { requireUser } from "@/lib/supabase/server";
 import { finishWorkoutSchema, saveSetsSchema, type SaveSetsInput } from "@/schemas/workout";
 
@@ -19,10 +20,11 @@ export async function saveExerciseSets(input: SaveSetsInput): Promise<ActionResu
   try {
     const { supabase } = await requireUser();
     const { error } = await supabase.rpc("save_exercise_sets", { p_date: date, p_exercise_id: exerciseId, p_sets: sets });
-    if (error) throw new Error(error.message);
+    // 22023 / P0002: the function's own messages ("That exercise no longer exists.")
+    if (error) throw error.code === "22023" || error.code === "P0002" ? new UserError(error.message) : new Error(error.message);
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login
-    return { ok: false, error: e instanceof Error ? e.message : "Couldn't save. Try again." };
+    return { ok: false, error: toUserMessage(e, "Couldn't save. Try again.") };
   }
   // Ticks change the streak, PRs and charts; typing a weight doesn't.
   if (refresh) revalidateStats();
@@ -44,14 +46,11 @@ export async function finishWorkout(input: { date: string; title: string | null 
     // workout_for creates the day's workout if needed and refuses future dates.
     const { data: workoutId, error: wErr } = await supabase.rpc("workout_for", { p_date: parsed.data.date });
     if (wErr) throw new Error(wErr.message);
-    const { error } = await supabase
-      .from("workouts")
-      .update({ completed_at: new Date().toISOString(), title: parsed.data.title })
-      .eq("id", workoutId);
+    const { error } = await supabase.from("workouts").update({ completed_at: new Date().toISOString(), title: parsed.data.title }).eq("id", workoutId);
     if (error) throw new Error(error.message);
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login
-    return { ok: false, error: e instanceof Error ? e.message : "Couldn't save. Try again." };
+    return { ok: false, error: toUserMessage(e, "Couldn't save. Try again.") };
   }
   revalidateStats();
   return { ok: true };

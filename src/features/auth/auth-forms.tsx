@@ -5,10 +5,17 @@ import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage, Input } from "@/components/ui/field";
 import { initialFormState } from "@/lib/action-state";
+import { guardForm } from "@/lib/network";
 import { requestPasswordReset, signIn, signUp, updatePassword } from "./actions";
 
+// A lost connection shows a message instead of the error page.
+const guardedSignIn = guardForm(signIn);
+const guardedSignUp = guardForm(signUp);
+const guardedRequestPasswordReset = guardForm(requestPasswordReset);
+const guardedUpdatePassword = guardForm(updatePassword);
+
 export function SignInForm({ notice }: { notice?: string }) {
-  const [state, action, pending] = useActionState(signIn, initialFormState);
+  const [state, action, pending] = useActionState(guardedSignIn, initialFormState);
   const errors = state.fieldErrors ?? {};
   return (
     <form action={action} className="flex flex-col gap-4" noValidate>
@@ -37,7 +44,7 @@ export function SignInForm({ notice }: { notice?: string }) {
 }
 
 export function SignUpForm() {
-  const [state, action, pending] = useActionState(signUp, initialFormState);
+  const [state, action, pending] = useActionState(guardedSignUp, initialFormState);
   // Capture the device timezone at submit time so "today" matches the user's clock.
   const submit = (formData: FormData) => {
     formData.set("timezone", Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -74,7 +81,7 @@ export function SignUpForm() {
 }
 
 export function ForgotPasswordForm() {
-  const [state, action, pending] = useActionState(requestPasswordReset, initialFormState);
+  const [state, action, pending] = useActionState(guardedRequestPasswordReset, initialFormState);
   const errors = state.fieldErrors ?? {};
 
   if (state.ok) {
@@ -100,7 +107,7 @@ export function ForgotPasswordForm() {
 }
 
 export function NewPasswordForm() {
-  const [state, action, pending] = useActionState(updatePassword, initialFormState);
+  const [state, action, pending] = useActionState(guardedUpdatePassword, initialFormState);
   const errors = state.fieldErrors ?? {};
 
   if (state.ok) {

@@ -1,11 +1,12 @@
 "use client";
 
-import Image from "next/image";
 import { startTransition, useActionState, useEffect, useState, useTransition } from "react";
+import { Photo } from "@/components/ui/photo";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage, Input, inputClass } from "@/components/ui/field";
 import { cn } from "@/components/ui/cn";
 import { initialFormState } from "@/lib/action-state";
+import { callAction, guardForm, OFFLINE_MESSAGE } from "@/lib/network";
 import { resizeImage } from "@/lib/resize-image";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, PHOTO_MAX_SIDE } from "@/lib/image-limits";
 import type { Exercise, Weekday } from "@/types/domain";
@@ -13,6 +14,9 @@ import { WEEKDAY_LONG } from "@/lib/dates";
 import { sameExerciseName, similarExercises } from "@/lib/exercise-name";
 import { formatTarget } from "@/lib/format";
 import { addExistingToDay, deleteExercise, saveExercise } from "./actions";
+
+// A lost connection shows a message instead of the error page.
+const guardedSaveExercise = guardForm(saveExercise);
 
 type Props = {
   exercise?: Exercise;
@@ -26,7 +30,7 @@ type Props = {
 };
 
 export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDone }: Props) {
-  const [state, action, pending] = useActionState(saveExercise, initialFormState);
+  const [state, action, pending] = useActionState(guardedSaveExercise, initialFormState);
   const [removeImage, setRemoveImage] = useState(false);
   const [deleting, startDelete] = useTransition();
   const [deleteError, setDeleteError] = useState<string>();
@@ -51,7 +55,7 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
     fd.set("weekday", String(weekday));
     fd.append("exerciseId", id);
     startAdding(async () => {
-      const res = await addExistingToDay(initialFormState, fd);
+      const res = await callAction(() => addExistingToDay(initialFormState, fd), { ok: false, message: OFFLINE_MESSAGE });
       if (res.ok) onDone();
       else setAddError(res.message);
     });
@@ -87,7 +91,7 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
     if (!exercise) return;
     if (!window.confirm(`Delete “${exercise.name}” from every day? Its logged history will be deleted too.`)) return;
     startDelete(async () => {
-      const res = await deleteExercise(exercise.id);
+      const res = await callAction(() => deleteExercise(exercise.id), { ok: false, message: OFFLINE_MESSAGE });
       if (res.ok) onDone();
       else setDeleteError(res.message);
     });
@@ -130,21 +134,44 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
           {addError && <p className="mt-2 text-[13px] text-danger">{addError}</p>}
         </div>
       )}
-      {!exercise && similar.length > 0 && (
-        <p className="-mt-2 text-[13px] text-muted">
-          Similar: {similar.map((e) => e.name).join(", ")}
-        </p>
-      )}
+      {!exercise && similar.length > 0 && <p className="-mt-2 text-[13px] text-muted">Similar: {similar.map((e) => e.name).join(", ")}</p>}
 
       <div className="grid grid-cols-3 gap-3">
         <Field label="Sets" htmlFor="ex-sets" error={errors.targetSets}>
-          <Input id="ex-sets" name="targetSets" type="number" inputMode="numeric" min={1} max={20} defaultValue={exercise?.targetSets ?? 3} aria-invalid={Boolean(errors.targetSets)} />
+          <Input
+            id="ex-sets"
+            name="targetSets"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={20}
+            defaultValue={exercise?.targetSets ?? 3}
+            aria-invalid={Boolean(errors.targetSets)}
+          />
         </Field>
         <Field label="Min reps" htmlFor="ex-repmin" error={errors.repMin}>
-          <Input id="ex-repmin" name="repMin" type="number" inputMode="numeric" min={1} max={100} defaultValue={exercise?.repMin ?? 8} aria-invalid={Boolean(errors.repMin)} />
+          <Input
+            id="ex-repmin"
+            name="repMin"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={100}
+            defaultValue={exercise?.repMin ?? 8}
+            aria-invalid={Boolean(errors.repMin)}
+          />
         </Field>
         <Field label="Max reps" htmlFor="ex-repmax" error={errors.repMax}>
-          <Input id="ex-repmax" name="repMax" type="number" inputMode="numeric" min={1} max={100} defaultValue={exercise?.repMax ?? 12} aria-invalid={Boolean(errors.repMax)} />
+          <Input
+            id="ex-repmax"
+            name="repMax"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={100}
+            defaultValue={exercise?.repMax ?? 12}
+            aria-invalid={Boolean(errors.repMax)}
+          />
         </Field>
       </div>
 
@@ -160,10 +187,15 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
         />
       </Field>
 
-      <Field label="Photo (optional)" htmlFor="ex-image" hint="JPG, PNG or WebP. Large photos are shrunk automatically." error={photoError ? [photoError] : undefined}>
+      <Field
+        label="Photo (optional)"
+        htmlFor="ex-image"
+        hint="JPG, PNG or WebP. Large photos are shrunk automatically."
+        error={photoError ? [photoError] : undefined}
+      >
         {imageUrl && !removeImage && (
           <div className="mb-2 flex items-center gap-3">
-            <Image src={imageUrl} alt="" width={64} height={64} unoptimized className="size-16 rounded-[3px] border border-line object-cover" />
+            <Photo src={imageUrl} size={64} />
             <button type="button" onClick={() => setRemoveImage(true)} className="text-sm text-muted underline underline-offset-4 hover:text-danger">
               Remove photo
             </button>
