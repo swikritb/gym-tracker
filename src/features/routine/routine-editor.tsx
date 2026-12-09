@@ -159,6 +159,9 @@ type Drag = { index: number; over: number; dy: number; h: number };
  * other rows slide out of the way. Saved as a whole on release; keyboard users
  * move a focused grip with ↑ ↓.
  */
+/** How long a finger rests on a grip before the row is picked up (shorter would catch scrolls). */
+const HOLD_MS = 250;
+
 function DayList({
   weekday,
   items: initial,
@@ -193,7 +196,31 @@ function DayList({
   // Measured at pick-up: where each row sits on the page.
   const geo = useRef<{ tops: number[]; heights: number[]; startY: number; startScroll: number; pointerY: number; moved: boolean } | null>(null);
   const frame = useRef(0);
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  /**
+   * A finger on a grip: waiting to see if it's a hold (drag) or the start of a
+   * scroll. Touch only — a mouse or pen drags at once.
+   */
+  const pending = useRef<{ pointerId: number; startY: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const cancelPending = () => {
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = null;
+  };
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      cancelPending();
+    },
+    [],
+  );
+  // While a row is held or dragged, the finger moves the row, not the page.
+  // (Grips leave scrolling on, so a swipe that starts on one still scrolls.)
+  useEffect(() => {
+    const stop = (e: TouchEvent) => {
+      if (dragRef.current) e.preventDefault();
+    };
+    document.addEventListener("touchmove", stop, { passive: false });
+    return () => document.removeEventListener("touchmove", stop);
+  }, []);
 
   /** Shown at once and saved on the phone, then sent (works offline). */
   function save(next: Item[]) {
@@ -216,12 +243,26 @@ function DayList({
 
   const onDown = (e: PointerEvent<HTMLButtonElement>, index: number) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    e.preventDefault();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId); // keep getting moves when the finger leaves the grip
-    } catch {
-      return; // without capture the release could be missed and the drag would stick
+    cancelPending();
+    const grip = e.currentTarget;
+    const { pointerId, clientY } = e;
+    if (e.pointerType === "touch") {
+      // Hold still a moment to pick the row up; moving first means scrolling.
+      pending.current = { pointerId, startY: clientY, timer: setTimeout(() => pickUp(grip, pointerId, clientY, index), HOLD_MS) };
+      return;
     }
+    e.preventDefault();
+    pickUp(grip, pointerId, clientY, index);
+  };
+  /** Start dragging the row (after a hold on touch). */
+  const pickUp = (grip: HTMLButtonElement, pointerId: number, clientY: number, index: number) => {
+    pending.current = null;
+    try {
+      grip.setPointerCapture(pointerId); // keep getting moves when the finger leaves the grip
+    } catch {
+      return; // the finger is gone, or without capture the release could be missed and the drag would stick
+    }
+    const e = { clientY };
     const rects = rows.current.slice(0, items.length).map((r) => r!.getBoundingClientRect());
     geo.current = {
       tops: rects.map((r) => r.top + window.scrollY),
@@ -254,6 +295,8 @@ function DayList({
     frame.current = requestAnimationFrame(tick);
   };
   const onMove = (e: PointerEvent<HTMLButtonElement>, index: number) => {
+    // Moved before the hold finished: it's a scroll, not a drag.
+    if (pending.current?.pointerId === e.pointerId && Math.abs(e.clientY - pending.current.startY) > 8) cancelPending();
     if (!geo.current || dragRef.current?.index !== index) return;
     geo.current.pointerY = e.clientY;
     if (Math.abs(e.clientY - geo.current.startY) > 8) geo.current.moved = true;
@@ -261,6 +304,7 @@ function DayList({
   };
   /** Let go: save the new place. Cancelled (call, system gesture): the row goes back, nothing saved. */
   const onUp = (commit: boolean) => {
+    cancelPending();
     cancelAnimationFrame(frame.current);
     geo.current = null;
     const d = dragRef.current;
@@ -327,6 +371,7 @@ function DayList({
           );
         })}
       </ol>
+      {items.length > 1 && <p className="mt-2 text-[12px] text-muted">Hold a row’s grip, then drag to reorder.</p>}
     </>
   );
 }
@@ -375,10 +420,11 @@ function RoutineRow({
           <button
             type="button"
             data-grip
-            aria-label={`Reorder ${exercise.name}: drag, or use the up and down arrow keys`}
+            aria-label={`Reorder ${exercise.name}: hold and drag, or use the up and down arrow keys`}
             {...grip}
+            onContextMenu={(e) => e.preventDefault()} // a long press picks the row up, not a menu
             className={cn(
-              "-my-1 -ml-2 grid h-12 w-9 shrink-0 cursor-grab touch-none place-items-center text-muted hover:text-text active:cursor-grabbing",
+              "-my-1 -ml-2 grid h-12 w-9 shrink-0 cursor-grab touch-pan-y place-items-center [-webkit-touch-callout:none] select-none text-muted hover:text-text active:cursor-grabbing",
               dragging && "text-accent",
             )}
           >
