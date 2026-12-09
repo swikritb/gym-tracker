@@ -193,25 +193,20 @@ export async function restoreToDay(input: { weekday: number; exerciseId: string;
   }
 }
 
-/** Moves an item one step up or down within its day. */
-export async function moveItem(itemId: string, direction: "up" | "down"): Promise<FormState> {
-  if (!z.uuid().safeParse(itemId).success) return { ok: false, message: "Invalid item" };
+/** Saves a day's exercise order (after a drag): `ids` = the day's items, top to bottom. */
+export async function reorderDay(input: { weekday: number; ids: string[] }): Promise<FormState> {
+  const parsed = z.object({ weekday: weekdaySchema, ids: z.array(z.uuid()).min(1).max(100) }).safeParse(input);
+  if (!parsed.success) return { ok: false, message: "Invalid order" };
+  const { weekday, ids } = parsed.data;
   try {
     const { supabase } = await requireUser();
-    const { data: item, error } = await supabase.from("routine_items").select("weekday").eq("id", itemId).maybeSingle();
+    const { data: items, error } = await supabase.from("routine_items").select("id").eq("weekday", weekday);
     if (error) throw new Error(error.message);
-    if (!item) return { ok: false, message: "Item not found" };
-
-    const { data: items, error: listErr } = await supabase.from("routine_items").select("id").eq("weekday", item.weekday).order("position").order("created_at");
-    if (listErr) throw new Error(listErr.message);
-
-    const ids = items.map((i) => i.id);
-    const from = ids.indexOf(itemId);
-    const to = direction === "up" ? from - 1 : from + 1;
-    if (from < 0 || to < 0 || to >= ids.length) return { ok: true };
-    [ids[from], ids[to]] = [ids[to]!, ids[from]!];
-
-    // Re-number the whole day so positions stay dense and unique.
+    // Must be exactly this day's items (changed elsewhere meanwhile → reload).
+    const current = new Set(items.map((i) => i.id));
+    if (current.size !== ids.length || new Set(ids).size !== ids.length || ids.some((id) => !current.has(id))) {
+      throw new UserError("This day changed — refresh and try again.");
+    }
     const results = await Promise.all(ids.map((id, position) => supabase.from("routine_items").update({ position }).eq("id", id)));
     const failed = results.find((r) => r.error);
     if (failed?.error) throw new Error(failed.error.message);

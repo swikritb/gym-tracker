@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useState, useTransition } from "react";
-import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, XIcon } from "@/components/icons";
+import { useActionState, useCallback, useEffect, useRef, useState, useTransition, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { GripIcon, PencilIcon, PlusIcon, XIcon } from "@/components/icons";
 import { Button, IconButton } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/components/ui/cn";
@@ -13,9 +13,10 @@ import { initialFormState } from "@/lib/action-state";
 import { callAction, guardForm, OFFLINE_MESSAGE } from "@/lib/network";
 import { WEEKDAY_LONG, WEEKDAY_SHORT } from "@/lib/dates";
 import { formatTarget } from "@/lib/format";
+import { buzz } from "@/lib/haptics";
 import type { RoutineDayWithItems } from "@/services/routine";
 import type { Exercise, Weekday } from "@/types/domain";
-import { addExistingToDay, moveItem, removeFromDay, restoreToDay, saveDayTitle } from "./actions";
+import { addExistingToDay, removeFromDay, reorderDay, restoreToDay, saveDayTitle } from "./actions";
 import { ExerciseForm } from "./exercise-form";
 
 // A lost connection shows a message instead of the error page.
@@ -34,8 +35,6 @@ type Props = {
 export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Props) {
   const [selected, setSelected] = useState<Weekday>(todayWeekday);
   const [sheet, setSheet] = useState<SheetState>(null);
-  // Phones: rows show just the name and ✕; "Reorder" swaps ✕ for ↑ ↓ so names get the room.
-  const [reorder, setReorder] = useState(false);
   const closeSheet = useCallback(() => setSheet(null), []);
   const { toast, show, dismiss } = useToast();
 
@@ -59,8 +58,6 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
   }
   const day = routine[selected]!;
   const isRest = day.items.length === 0;
-  // Only meaningful with 2+ exercises; never strands a day without its ✕ buttons.
-  const reordering = reorder && day.items.length > 1;
   const onDay = day.items.map((i) => i.exercise.id);
 
   return (
@@ -77,10 +74,7 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
               type="button"
               aria-selected={active}
               aria-controls="day-panel"
-              onClick={() => {
-                setSelected(d.weekday);
-                setReorder(false);
-              }}
+              onClick={() => setSelected(d.weekday)}
               className={cn(
                 "relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-[3px] border px-0.5 transition-colors",
                 active ? "border-accent bg-accent/10" : "border-line bg-surface-solid/50 hover:border-line-strong",
@@ -105,22 +99,9 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
               {isRest ? "Rest day — add an exercise to make it a workout day." : `${day.items.length} ${day.items.length === 1 ? "exercise" : "exercises"}`}
             </p>
           </div>
-          {day.items.length > 1 && (
-            <button
-              type="button"
-              onClick={() => setReorder((r) => !r)}
-              aria-pressed={reordering}
-              className={cn(
-                "inline-flex min-h-11 items-center rounded-[3px] border px-3.5 text-[13px] font-semibold transition-[color,background-color,transform] active:scale-95 sm:hidden",
-                reordering ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted",
-              )}
-            >
-              {reordering ? "Done" : "Reorder"}
-            </button>
-          )}
         </div>
 
-        {!isRest && <DayTitleForm key={selected} weekday={selected} title={day.title} />}
+        {!isRest && <DayTitleForm key={`title-${selected}`} weekday={selected} title={day.title} />}
 
         {isRest ? (
           <div className="hatch-soft my-2 rounded-[3px] border border-dashed border-line-strong px-5 py-8 text-center">
@@ -128,21 +109,14 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
             <p className="mx-auto mt-1 max-w-xs text-sm text-muted">Scheduled rest never breaks your streak.</p>
           </div>
         ) : (
-          <ol className="mt-2 border-t border-line">
-            {day.items.map((item, index) => (
-              <RoutineRow
-                key={item.itemId}
-                itemId={item.itemId}
-                exercise={item.exercise}
-                imageUrl={item.exercise.imagePath ? imageUrls[item.exercise.imagePath] : undefined}
-                isFirst={index === 0}
-                isLast={index === day.items.length - 1}
-                reorder={reordering}
-                onEdit={() => setSheet({ mode: "edit", exercise: item.exercise })}
-                onRemoved={() => removed(selected, item.exercise, index)}
-              />
-            ))}
-          </ol>
+          <DayList
+            key={`list-${selected}`}
+            weekday={selected}
+            items={day.items}
+            imageUrls={imageUrls}
+            onEdit={(exercise) => setSheet({ mode: "edit", exercise })}
+            onRemoved={(exercise, index) => removed(selected, exercise, index)}
+          />
         )}
 
         <div className="mt-5 grid grid-cols-1 gap-2.5 sm:flex">
@@ -187,22 +161,222 @@ export function RoutineEditor({ routine, library, imageUrls, todayWeekday }: Pro
   );
 }
 
-function RoutineRow({
-  itemId,
-  exercise,
-  imageUrl,
-  isFirst,
-  isLast,
-  reorder,
+type Item = RoutineDayWithItems["items"][number];
+/** h = the dragged row's height: how far the others slide to make room. */
+type Drag = { index: number; over: number; dy: number; h: number };
+
+/**
+ * A day's exercises, reordered by dragging the grip (press, move, let go); the
+ * other rows slide out of the way. Saved as a whole on release; keyboard users
+ * move a focused grip with ↑ ↓.
+ */
+function DayList({
+  weekday,
+  items: initial,
+  imageUrls,
   onEdit,
   onRemoved,
 }: {
+  weekday: Weekday;
+  items: Item[];
+  imageUrls: Record<string, string>;
+  onEdit: (exercise: Exercise) => void;
+  onRemoved: (exercise: Exercise, index: number) => void;
+}) {
+  const [items, setItems] = useState(initial);
+  // New order from the server (after a save, add or remove): show it. Not a remount,
+  // so a focused grip keeps focus between arrow-key moves.
+  const [base, setBase] = useState(initial);
+  if (initial !== base) {
+    setBase(initial);
+    setItems(initial);
+  }
+  const [drag, setDragState] = useState<Drag | null>(null);
+  // Mirrored in a ref: a fast flick's move/release can arrive before React re-renders.
+  const dragRef = useRef<Drag | null>(null);
+  const setDrag = (d: Drag | null) => {
+    dragRef.current = d;
+    setDragState(d);
+  };
+  const [saving, start] = useTransition();
+  const [error, setError] = useState<string>();
+  const rows = useRef<(HTMLLIElement | null)[]>([]);
+  // Measured at pick-up: where each row sits on the page.
+  const geo = useRef<{ tops: number[]; heights: number[]; startY: number; startScroll: number; pointerY: number; moved: boolean } | null>(null);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
+  function save(next: Item[]) {
+    setItems(next);
+    setError(undefined);
+    start(async () => {
+      const res = await callAction(() => reorderDay({ weekday, ids: next.map((i) => i.itemId) }), { ok: false, message: OFFLINE_MESSAGE });
+      if (!res.ok) {
+        setItems(base); // back to the saved order
+        setError(res.message ?? "Couldn't save the order.");
+      }
+    });
+  }
+
+  /** Recomputes the dragged row's offset and the slot it's over. */
+  function follow(index: number) {
+    const g = geo.current;
+    if (!g) return;
+    const dy = g.pointerY - g.startY + (window.scrollY - g.startScroll);
+    const center = g.tops[index]! + g.heights[index]! / 2 + dy;
+    let over = index;
+    while (over < items.length - 1 && center > g.tops[over + 1]! + g.heights[over + 1]! / 2) over++;
+    while (over > 0 && center < g.tops[over - 1]! + g.heights[over - 1]! / 2) over--;
+    if (dragRef.current && dragRef.current.over !== over) buzz(6);
+    setDrag({ index, over, dy, h: g.heights[index]! });
+  }
+
+  const onDown = (e: PointerEvent<HTMLButtonElement>, index: number) => {
+    if (saving || (e.pointerType === "mouse" && e.button !== 0)) return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId); // keep getting moves when the finger leaves the grip
+    } catch {
+      return; // without capture the release could be missed and the drag would stick
+    }
+    const rects = rows.current.slice(0, items.length).map((r) => r!.getBoundingClientRect());
+    geo.current = {
+      tops: rects.map((r) => r.top + window.scrollY),
+      heights: rects.map((r) => r.height),
+      startY: e.clientY,
+      startScroll: window.scrollY,
+      pointerY: e.clientY,
+      moved: false,
+    };
+    setDrag({ index, over: index, dy: 0, h: rects[index]!.height });
+    buzz(12);
+    // Near the top or bottom of the screen, scroll the page so long lists can be reordered.
+    const tick = () => {
+      const g = geo.current;
+      if (!g) return;
+      if (!g.moved) {
+        // Edge scrolling only once the row is actually being dragged (not a press near the bottom).
+        frame.current = requestAnimationFrame(tick);
+        return;
+      }
+      const edge = 90;
+      const speed =
+        g.pointerY < edge ? -(edge - g.pointerY) / 6 : g.pointerY > window.innerHeight - edge - 70 ? (g.pointerY - (window.innerHeight - edge - 70)) / 6 : 0;
+      if (speed) {
+        window.scrollBy(0, speed);
+        follow(index);
+      }
+      frame.current = requestAnimationFrame(tick);
+    };
+    frame.current = requestAnimationFrame(tick);
+  };
+  const onMove = (e: PointerEvent<HTMLButtonElement>, index: number) => {
+    if (!geo.current || dragRef.current?.index !== index) return;
+    geo.current.pointerY = e.clientY;
+    if (Math.abs(e.clientY - geo.current.startY) > 8) geo.current.moved = true;
+    follow(index);
+  };
+  /** Let go: save the new place. Cancelled (call, system gesture): the row goes back, nothing saved. */
+  const onUp = (commit: boolean) => {
+    cancelAnimationFrame(frame.current);
+    geo.current = null;
+    const d = dragRef.current;
+    if (!d) return;
+    setDrag(null);
+    if (!commit || d.over === d.index) return;
+    const next = [...items];
+    const [moved] = next.splice(d.index, 1);
+    next.splice(d.over, 0, moved!);
+    buzz(12);
+    save(next);
+  };
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const to = e.key === "ArrowUp" ? index - 1 : e.key === "ArrowDown" ? index + 1 : -1;
+    if (to < 0 || to >= items.length) return;
+    e.preventDefault();
+    if (saving) return; // one save at a time, so positions never mix
+    const next = [...items];
+    [next[index], next[to]] = [next[to]!, next[index]!];
+    save(next);
+    // Keep focus on the same exercise's grip.
+    requestAnimationFrame(() => rows.current[to]?.querySelector<HTMLButtonElement>("[data-grip]")?.focus());
+  };
+
+  /** How far a row slides while another is dragged past it. */
+  function shift(j: number) {
+    if (!drag || j === drag.index) return 0;
+    const h = drag.h;
+    if (drag.index < drag.over && j > drag.index && j <= drag.over) return -h;
+    if (drag.over < drag.index && j >= drag.over && j < drag.index) return h;
+    return 0;
+  }
+
+  return (
+    <>
+      <ol className={cn("relative mt-2 border-t border-line", drag && "select-none")}>
+        {items.map((item, index) => {
+          const dragging = drag?.index === index;
+          return (
+            <RoutineRow
+              key={item.itemId}
+              ref={(el) => {
+                rows.current[index] = el;
+              }}
+              itemId={item.itemId}
+              exercise={item.exercise}
+              imageUrl={item.exercise.imagePath ? imageUrls[item.exercise.imagePath] : undefined}
+              canDrag={items.length > 1}
+              dragging={dragging}
+              style={{
+                transform: dragging ? `translateY(${drag.dy}px) scale(1.02)` : `translateY(${shift(index)}px)`,
+                transition: dragging ? "opacity 150ms" : drag ? "opacity 150ms, transform 160ms ease-out" : "opacity 150ms",
+              }}
+              grip={{
+                onPointerDown: (e) => onDown(e, index),
+                onPointerMove: (e) => onMove(e, index),
+                onPointerUp: () => onUp(true),
+                onPointerCancel: () => onUp(false),
+                onLostPointerCapture: () => onUp(false), // after a normal release this is a no-op
+                onKeyDown: (e) => onKey(e, index),
+              }}
+              onEdit={() => onEdit(item.exercise)}
+              onRemoved={() => onRemoved(item.exercise, index)}
+            />
+          );
+        })}
+      </ol>
+      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+    </>
+  );
+}
+
+function RoutineRow({
+  ref,
+  itemId,
+  exercise,
+  imageUrl,
+  canDrag,
+  dragging,
+  style,
+  grip,
+  onEdit,
+  onRemoved,
+}: {
+  ref: (el: HTMLLIElement | null) => void;
   itemId: string;
   exercise: Exercise;
   imageUrl?: string;
-  isFirst: boolean;
-  isLast: boolean;
-  reorder: boolean;
+  canDrag: boolean;
+  dragging: boolean;
+  style: CSSProperties;
+  grip: {
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => void;
+    onPointerMove: (e: PointerEvent<HTMLButtonElement>) => void;
+    onPointerUp: () => void;
+    onPointerCancel: () => void;
+    onLostPointerCapture: () => void;
+    onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
+  };
   onEdit: () => void;
   onRemoved: () => void;
 }) {
@@ -215,8 +389,30 @@ function RoutineRow({
     });
 
   return (
-    <li className={cn("border-b border-line py-3 transition-opacity", pending && "opacity-50")}>
+    <li
+      ref={ref}
+      style={style}
+      className={cn(
+        "relative border-b border-line bg-surface-solid py-3 transition-opacity",
+        pending && "opacity-50",
+        dragging && "z-10 rounded-[3px] border border-accent shadow-[0_12px_40px_-12px_rgba(0,0,0,0.8)]",
+      )}
+    >
       <div className="flex items-center gap-3">
+        {canDrag && (
+          <button
+            type="button"
+            data-grip
+            aria-label={`Reorder ${exercise.name}: drag, or use the up and down arrow keys`}
+            {...grip}
+            className={cn(
+              "-my-1 -ml-2 grid h-12 w-9 shrink-0 cursor-grab touch-none place-items-center text-muted hover:text-text active:cursor-grabbing",
+              dragging && "text-accent",
+            )}
+          >
+            <GripIcon size={18} />
+          </button>
+        )}
         {imageUrl ? <Photo src={imageUrl} size={48} /> : null}
         <button type="button" onClick={onEdit} className="min-h-11 min-w-0 flex-1 text-left">
           <span className="block font-semibold wrap-anywhere">{exercise.name}</span>
@@ -226,22 +422,6 @@ function RoutineRow({
           </span>
         </button>
         <div className="flex shrink-0 items-center">
-          <IconButton
-            aria-label={`Move ${exercise.name} up`}
-            disabled={isFirst || pending}
-            onClick={() => run(() => moveItem(itemId, "up"))}
-            className={cn(!reorder && "max-sm:hidden")}
-          >
-            <ArrowUpIcon size={18} />
-          </IconButton>
-          <IconButton
-            aria-label={`Move ${exercise.name} down`}
-            disabled={isLast || pending}
-            onClick={() => run(() => moveItem(itemId, "down"))}
-            className={cn(!reorder && "max-sm:hidden")}
-          >
-            <ArrowDownIcon size={18} />
-          </IconButton>
           {/* Tapping the name edits too; phones skip this button to give the name room. */}
           <IconButton aria-label={`Edit ${exercise.name}`} onClick={onEdit} className="max-sm:hidden">
             <PencilIcon size={18} />
@@ -249,7 +429,6 @@ function RoutineRow({
           <IconButton
             aria-label={`Remove ${exercise.name} from this day`}
             disabled={pending}
-            className={cn(reorder && "max-sm:hidden")}
             onClick={() =>
               run(async () => {
                 const res = await removeFromDay(itemId);

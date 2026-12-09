@@ -18,7 +18,9 @@ let locks = 0;
  */
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Keyboard height, and the visible height above it (both from the visual viewport).
   const [keyboard, setKeyboard] = useState(0);
+  const [visible, setVisible] = useState(0);
   const [drag, setDrag] = useState(0);
   const dragStart = useRef<number | null>(null);
   // Header height, as --sheet-head, so content can stick just below it (e.g. a search box).
@@ -54,7 +56,15 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   useEffect(() => {
     const vv = window.visualViewport;
     if (!open || !vv) return;
-    const update = () => setKeyboard(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+    const update = () => {
+      // Pinch-zoomed: the visual viewport shrinks without any keyboard; leave the sheet alone.
+      if (vv.scale > 1.01) {
+        setKeyboard(0);
+        return;
+      }
+      setKeyboard(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)));
+      setVisible(Math.round(vv.height));
+    };
     update();
     vv.addEventListener("resize", update);
     vv.addEventListener("scroll", update);
@@ -92,7 +102,10 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
       style={{
         ["--sheet-head" as string]: `${head}px`,
         marginBottom: keyboard || undefined,
-        maxHeight: keyboard ? `calc(100dvh - ${keyboard}px - 1rem)` : undefined,
+        // Fit the part of the screen above the keyboard. iOS also scrolls the screen up
+        // (offsetTop) to show the field, so the full page height would push the
+        // sheet's top, and its first field, off the top.
+        maxHeight: keyboard ? `${visible - 12}px` : undefined,
         transform: drag ? `translateY(${drag}px)` : undefined,
         transition: drag ? "none" : "transform 200ms ease-out",
       }}
