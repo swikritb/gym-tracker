@@ -16,9 +16,7 @@ export function NotifySetting() {
             ? "On — you'll get a notification when rest is over and RepsLift isn't on screen."
             : state === "denied"
               ? "Blocked. Allow notifications for RepsLift in your phone's settings to turn them on."
-              : state === "needs-install"
-                ? "On iPhone, install the app first (Share → Add to Home Screen), then turn alerts on here."
-                : "Get a notification when rest is over while you're in another app."}
+              : "Get a notification when rest is over while you're in another app."}
         </p>
       </div>
       {state === "default" && (

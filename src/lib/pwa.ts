@@ -103,11 +103,22 @@ export async function registerServiceWorker() {
     worker.addEventListener("statechange", check);
   };
   track(reg.waiting);
+  track(reg.installing); // an update may already be installing (its updatefound came before this)
   reg.addEventListener("updatefound", () => track(reg.installing));
 
   // Look for a new deploy whenever the app comes back into view (one listener per page).
   if (!watchingUpdates) {
     watchingUpdates = true;
+    // A new version took over (Reload tapped here or in another window): every
+    // window reloads, so none keeps running old code.
+    if (navigator.serviceWorker.controller) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (reloaded) return;
+        reloaded = true;
+        location.reload();
+      });
+    }
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") reg.update().catch(() => {});
     });
@@ -120,13 +131,7 @@ export function applyUpdate() {
   const worker = waitingWorker.get();
   // Already taken over (e.g. "Reload" tapped in another window): just reload.
   if (!worker || worker.state !== "installed") return location.reload();
-  let reloaded = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (reloaded) return;
-    reloaded = true;
-    location.reload();
-  });
-  worker.postMessage({ type: "SKIP_WAITING" });
+  worker.postMessage({ type: "SKIP_WAITING" }); // the controllerchange listener reloads
 }
 
 /** Ask the worker to fetch the main pages so they open offline. */
@@ -139,36 +144,32 @@ export async function warmPages(urls: string[]) {
 /** Deletes cached pages (they hold the signed-in user's data). */
 export async function clearAppCaches() {
   if (typeof caches === "undefined") return;
-  await caches.delete("repslift-pages");
+  for (const name of await caches.keys()) if (name.startsWith("repslift-pages")) await caches.delete(name);
 }
 
 /* ---------------------------------------------------------------------------
  * Notifications
  * ------------------------------------------------------------------------- */
-export type NotifyState = NotificationPermission | "unsupported" | "needs-install";
+export type NotifyState = NotificationPermission | "unsupported";
 
-const permission = store<NotifyState>("unsupported");
+/** Only bumped to re-render; the live permission is always read fresh. */
+const permissionTick = store(0);
 
 function readPermission(): NotifyState {
-  if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator)) {
-    // iPhone only allows notifications in the installed app.
-    return isIos() && !isStandalone() ? "needs-install" : "unsupported";
-  }
+  // iPhone suspends the app's background worker, so a timed alert can't fire there
+  // (that needs a push server): not offered.
+  if (typeof window === "undefined" || isIos() || !("Notification" in window) || !("serviceWorker" in navigator)) return "unsupported";
   return Notification.permission;
 }
 
 export function useNotifyState(): NotifyState {
-  return useSyncExternalStore(
-    permission.subscribe,
-    () => (permission.get() === "unsupported" ? readPermission() : permission.get()),
-    () => "unsupported",
-  );
+  return useSyncExternalStore(permissionTick.subscribe, readPermission, () => "unsupported");
 }
 
 export async function requestNotifications() {
-  if (!("Notification" in window)) return readPermission();
+  if (readPermission() === "unsupported") return "unsupported";
   const result = await Notification.requestPermission();
-  permission.set(result);
+  permissionTick.set(permissionTick.get() + 1);
   return result;
 }
 
@@ -178,7 +179,7 @@ export async function requestNotifications() {
  * skips the alert if the app is on screen at that moment.
  */
 export async function scheduleRestAlert(at: number | null) {
-  if (!("serviceWorker" in navigator) || !("Notification" in window) || Notification.permission !== "granted") return;
+  if (readPermission() !== "granted") return;
   const reg = await navigator.serviceWorker.getRegistration();
   reg?.active?.postMessage(at === null ? { type: "REST_CANCEL" } : { type: "REST", at });
 }
