@@ -28,7 +28,7 @@ export async function saveExerciseSets(input: SaveSetsInput): Promise<ActionResu
   return { ok: true };
 }
 
-export async function finishWorkout(input: { date: string; title: string | null }): Promise<ActionResult> {
+export async function finishWorkout(input: { date: string; title: string | null; at?: string }): Promise<ActionResult> {
   const parsed = finishWorkoutSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "Invalid input" };
   try {
@@ -36,7 +36,12 @@ export async function finishWorkout(input: { date: string; title: string | null 
     // workout_for creates the day's workout if needed and refuses future dates.
     const { data: workoutId, error: wErr } = await supabase.rpc("workout_for", { p_date: parsed.data.date });
     if (wErr) throw wErr.code === "22023" ? new UserError(wErr.message) : new Error(wErr.message);
-    const { error } = await supabase.from("workouts").update({ completed_at: new Date().toISOString(), title: parsed.data.title }).eq("id", workoutId);
+    // The time Finish was tapped, if it's sane (not in the future, not before that day began); else now.
+    const now = Date.now();
+    const tapped = parsed.data.at ? Date.parse(parsed.data.at) : NaN;
+    const sane = tapped <= now && tapped >= Date.parse(`${parsed.data.date}T00:00:00Z`) - 14 * 3600_000;
+    const completedAt = new Date(sane ? tapped : now).toISOString();
+    const { error } = await supabase.from("workouts").update({ completed_at: completedAt, title: parsed.data.title }).eq("id", workoutId);
     if (error) throw new Error(error.message);
   } catch (e) {
     unstable_rethrow(e); // an expired session redirects to /login

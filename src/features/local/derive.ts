@@ -3,7 +3,7 @@
  * Replica (plus changes not yet sent), so it's right offline and right away.
  * Pure functions: the same rules as the database's dashboard_stats,
  * lift_points and trained_dates (supabase/migrations), unit-tested in
- * __tests__/derive.test.ts.
+ * __tests__/local.test.ts.
  */
 import { bodyWeightStats } from "@/lib/body-weight";
 import { addDays, formatShort, startOfWeek, WEEKDAY_SHORT, weekdayOf } from "@/lib/dates";

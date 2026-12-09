@@ -17,7 +17,6 @@ import type { Exercise, Weekday } from "@/types/domain";
 import { dispatch } from "@/features/local/store";
 import { ExerciseForm } from "./exercise-form";
 
-
 type SheetState = { mode: "new" } | { mode: "edit"; exercise: Exercise } | { mode: "library" } | null;
 
 type Props = {
@@ -173,14 +172,16 @@ function DayList({
   onRemoved: (exercise: Exercise, index: number) => void;
 }) {
   const [items, setItems] = useState(initial);
-  // New order from the server (after a save, add or remove): show it. Not a remount,
-  // so a focused grip keeps focus between arrow-key moves.
-  const [base, setBase] = useState(initial);
-  if (initial !== base) {
-    setBase(initial);
+  const [drag, setDragState] = useState<Drag | null>(null);
+  // A changed list (a save, add, remove, or the server's version): show it. Not a
+  // remount, so a focused grip keeps focus between arrow-key moves. Compared by
+  // content (the store hands out new arrays on every update), and never mid-drag.
+  const sig = initial.map((i) => `${i.itemId}:${i.exercise.id}:${i.exercise.name}:${i.exercise.imagePath ?? ""}:${i.exercise.targetSets}`).join("|");
+  const [base, setBase] = useState(sig);
+  if (sig !== base && !drag) {
+    setBase(sig);
     setItems(initial);
   }
-  const [drag, setDragState] = useState<Drag | null>(null);
   // Mirrored in a ref: a fast flick's move/release can arrive before React re-renders.
   const dragRef = useRef<Drag | null>(null);
   const setDrag = (d: Drag | null) => {

@@ -131,7 +131,7 @@ async function page(event) {
     // The pages draw themselves from the data on the phone and read the query
     // themselves, so the same page with another query (another day, month or
     // exercise) is the right page too. Never another page: it would show at the wrong URL.
-    const cached = (await cache.match(key)) || (await cache.match(url.origin + url.pathname));
+    const cached = (await cache.match(key)) || (await cache.match(key, { ignoreSearch: true }));
     if (cached) return cached;
     return new Response(OFFLINE_HTML, { headers: { "Content-Type": "text/html; charset=utf-8" } });
   }

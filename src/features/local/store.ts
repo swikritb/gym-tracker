@@ -58,6 +58,10 @@ let refreshAfterFlush: ReturnType<typeof setTimeout> | null = null;
 let landed = 0;
 let lastFetch = 0;
 let fetching: Promise<void> | null = null;
+/** A forced fetch asked for while another runs: runs after it (that one may predate the change). */
+let refetch: Promise<void> | null = null;
+/** The send loop is running (also while it waits to retry): never two at once. */
+let running = false;
 const failures = new Map<number, number>();
 
 const listeners = new Set<() => void>();
@@ -98,7 +102,9 @@ function load() {
   outbox = [...stored, ...legacy].map((e, i) => ({ ...e, id: i + 1, seq: e.seq === undefined ? undefined : 0 }));
   nextId = outbox.length + 1;
   saveOutbox();
-  localStorage.removeItem(LEGACY_SETS_KEY);
+  try {
+    localStorage.removeItem(LEGACY_SETS_KEY);
+  } catch {}
 
   window.addEventListener("online", () => {
     flush();
@@ -139,9 +145,13 @@ export function startLocal(forUser: string) {
   userId = forUser;
   base = read<Replica>(BASE_KEY(forUser));
   // Data of anyone else who used this phone goes.
-  for (let i = localStorage.length - 1; i >= 0; i--) {
-    const k = localStorage.key(i);
-    if (k?.startsWith(BASE_PREFIX) && k !== BASE_KEY(forUser)) localStorage.removeItem(k);
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(BASE_PREFIX) && k !== BASE_KEY(forUser)) localStorage.removeItem(k);
+    }
+  } catch {
+    // Storage blocked: nothing kept on the phone to clear.
   }
   status = { ready: false, fetching: false, error: null };
   publish();
@@ -174,10 +184,13 @@ export function dispatch(op: Op) {
 }
 
 function flush() {
-  if (inFlight || !userId) return;
+  if (running || !userId) return;
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
-  void run();
+  running = true;
+  void run().finally(() => {
+    running = false;
+  });
 }
 
 async function run() {
@@ -236,7 +249,7 @@ async function send(op: Op): Promise<Result> {
     case "sets":
       return normal(await saveExerciseSets({ date: op.date, exerciseId: op.exerciseId, sets: op.sets, refresh: op.refresh }));
     case "finish":
-      return normal(await finishWorkout({ date: op.date, title: op.title }));
+      return normal(await finishWorkout({ date: op.date, title: op.title, at: op.at }));
     case "bodyWeight":
       return normal(await saveBodyWeight({ date: op.date, weightKg: op.weightKg }));
     case "bodyWeightDelete":
@@ -264,12 +277,20 @@ export function onRejected(listener: (r: Rejected) => void) {
 
 /**
  * Fetch the user's data from the server. Skipped when fetched in the last few
- * seconds (unless `force`) or while offline. A fetch that overlaps a change
- * landing on the server is thrown away and repeated, so it can't undo that change.
+ * seconds (unless `force`) or while offline. Changes sent while a fetch runs
+ * stay applied on top of its reply until a later fetch covers them. A forced
+ * fetch asked for while another runs waits and fetches again, since the running
+ * one may have started before the change the caller is waiting for.
  */
 export function refresh(force = false): Promise<void> {
   if (!userId || typeof navigator === "undefined") return Promise.resolve();
-  if (fetching) return fetching;
+  if (fetching) {
+    if (!force) return fetching;
+    return (refetch ??= fetching.then(() => {
+      refetch = null;
+      return refresh(true);
+    }));
+  }
   if (!force && Date.now() - lastFetch < REFRESH_EVERY) return Promise.resolve();
   if (!navigator.onLine) {
     setStatus({ error: base ? null : "offline" });
