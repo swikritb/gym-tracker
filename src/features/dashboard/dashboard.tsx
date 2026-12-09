@@ -24,10 +24,10 @@ export async function Dashboard() {
 
   return (
     <>
-      <header className="mb-6 animate-rise md:mb-8">
-        <p className="label mb-3">{formatLong(data.today)}</p>
-        <h1 className="font-display text-[clamp(38px,9vw,58px)]">{data.isRestDay ? "Rest day." : <>{data.todayTitle} day.</>}</h1>
-        <p className="mt-2.5 text-[15px] text-muted">
+      <header className="mb-4 animate-rise md:mb-8">
+        <p className="label mb-2 md:mb-3">{formatLong(data.today)}</p>
+        <h1 className="font-display text-[clamp(30px,8vw,58px)]">{data.isRestDay ? "Rest day." : <>{data.todayTitle} day.</>}</h1>
+        <p className="mt-1.5 text-sm text-muted md:mt-2.5 md:text-[15px]">
           {greeting(data.profile.timezone)}
           {name ? `, ${name}` : ""}.
         </p>

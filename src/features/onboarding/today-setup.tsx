@@ -92,12 +92,12 @@ export function TodaySetup({ firstName, weekday }: { firstName: string | null; w
                 onClick={() => toggle(e)}
                 title={formatTarget(e.targetSets, e.repMin, e.repMax)}
                 className={cn(
-                  "flex h-10 items-center gap-1.5 rounded-[2px] border px-3 text-[13px] transition-colors",
+                  "flex h-10 max-w-full items-center gap-1.5 rounded-[2px] border px-3 text-[13px] transition-colors",
                   on ? "border-accent bg-accent/12 text-accent" : "border-line-strong text-muted hover:text-text disabled:opacity-40 disabled:hover:text-muted",
                 )}
               >
                 {on ? <CheckIcon size={13} /> : <PlusIcon size={13} />}
-                {e.name}
+                <span className="max-w-56 truncate">{e.name}</span>
                 {on && extras.includes(e) && <XIcon size={12} aria-hidden="true" />}
               </button>
             );
@@ -115,6 +115,10 @@ export function TodaySetup({ firstName, weekday }: { firstName: string | null; w
             onChange={(e) => setOwn(e.target.value)}
             maxLength={80}
             placeholder="Add your own exercise"
+            autoCapitalize="words"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="done"
             aria-label="Add your own exercise"
             className={inputClass}
           />

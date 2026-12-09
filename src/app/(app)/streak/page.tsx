@@ -56,7 +56,9 @@ async function Streak({ searchParams }: { searchParams: PageProps<"/streak">["se
         <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-line pt-4">
           <div>
             <dt className="label">Longest</dt>
-            <dd className="mt-1 font-display text-2xl tabular-nums">{streak.longest} days</dd>
+            <dd className="mt-1 font-display text-2xl tabular-nums">
+              {streak.longest} {streak.longest === 1 ? "day" : "days"}
+            </dd>
           </div>
           <div>
             <dt className="label">Sessions in streak</dt>
@@ -81,14 +83,24 @@ async function Streak({ searchParams }: { searchParams: PageProps<"/streak">["se
 
       <Card className="lg:col-span-7" aria-labelledby="cal-h">
         <div className="mb-4 flex items-center justify-between gap-2">
-          <Link href={`/streak?month=${prev}`} scroll={false} aria-label="Previous month" className="grid size-11 place-items-center rounded-[3px] border border-line-strong hover:border-accent">
+          <Link
+            href={`/streak?month=${prev}`}
+            scroll={false}
+            aria-label="Previous month"
+            className="grid size-11 place-items-center rounded-[3px] border border-line-strong hover:border-accent"
+          >
             <ChevronLeftIcon size={18} />
           </Link>
           <h2 id="cal-h" className="text-lg font-semibold">
             {formatMonth(month)}
           </h2>
           {month < thisMonth ? (
-            <Link href={`/streak?month=${next}`} scroll={false} aria-label="Next month" className="grid size-11 place-items-center rounded-[3px] border border-line-strong hover:border-accent">
+            <Link
+              href={`/streak?month=${next}`}
+              scroll={false}
+              aria-label="Next month"
+              className="grid size-11 place-items-center rounded-[3px] border border-line-strong hover:border-accent"
+            >
               <ChevronRightIcon size={18} />
             </Link>
           ) : (

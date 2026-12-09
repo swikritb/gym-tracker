@@ -13,7 +13,7 @@ const VARIANTS: Record<Variant, string> = {
 
 export function buttonClass(variant: Variant = "accent", className?: string) {
   return cn(
-    "inline-flex min-h-12 items-center justify-center gap-2 rounded-[3px] px-5 text-sm font-semibold transition-[transform,box-shadow,border-color,background-color] duration-200 active:translate-y-px disabled:pointer-events-none disabled:opacity-50",
+    "inline-flex min-h-12 items-center justify-center gap-2 rounded-[3px] px-5 text-sm font-semibold transition-[transform,box-shadow,border-color,background-color] duration-150 active:scale-[0.97] active:brightness-110 disabled:pointer-events-none disabled:opacity-50",
     VARIANTS[variant],
     className,
   );
@@ -28,7 +28,7 @@ export function IconButton({ className, type = "button", ...props }: ComponentPr
     <button
       type={type}
       className={cn(
-        "grid size-11 shrink-0 place-items-center rounded-[3px] text-muted transition-colors hover:bg-accent/10 hover:text-accent disabled:opacity-30",
+        "grid size-11 shrink-0 place-items-center rounded-[3px] text-muted transition-[color,background-color,transform] duration-150 hover:bg-accent/10 hover:text-accent active:scale-90 active:bg-accent/15 disabled:opacity-30",
         className,
       )}
       {...props}

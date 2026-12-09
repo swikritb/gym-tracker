@@ -65,7 +65,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] keyboard:hidden md:hidden"
     >
       <ul className="mx-auto grid max-w-lg grid-cols-5">
         {MOBILE_ITEMS.map(({ href, label, Icon }) => {
@@ -76,12 +76,14 @@ export function BottomNav() {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors",
+                  "group relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors",
                   active ? "text-accent" : "text-muted active:text-text",
                 )}
               >
                 {active && <span className="absolute top-0 h-0.5 w-8 rounded-full bg-accent shadow-[0_0_12px_var(--color-accent)]" />}
-                <Icon size={22} />
+                <span className="transition-transform duration-150 group-active:scale-90">
+                  <Icon size={22} />
+                </span>
                 {label}
               </Link>
             </li>

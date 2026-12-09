@@ -1,5 +1,6 @@
 "use client";
 
+import { buzz } from "@/lib/haptics";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { cn } from "@/components/ui/cn";
@@ -37,6 +38,7 @@ export function PullToRefresh() {
         return;
       }
       const distance = Math.min(MAX, dy * 0.5);
+      if (pullRef.current < TRIGGER && distance >= TRIGGER) buzz(8); // "let go to refresh"
       pullRef.current = distance;
       setPull(distance);
     };

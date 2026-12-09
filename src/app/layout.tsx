@@ -1,19 +1,29 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, Geist, Geist_Mono } from "next/font/google";
 import { Background } from "@/components/layout/background";
+import { SPLASH_SCREENS, splashMedia, splashSize } from "@/lib/splash";
 import "./globals.css";
 
 const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
 // Only Geist (body text) is preloaded; the heading and mono faces load just after
 // first paint, so they don't compete with the page's own CSS and JS on a cold start.
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"], preload: false });
-const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"], preload: false });
+// The headings are wide (wdth 116), so swapping from the fallback mid-load made
+// them jump. "optional" never swaps after first paint: if the font isn't ready in
+// time it's used from the next page load on (it's cached by then).
+const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], axes: ["wdth"], preload: false, display: "optional" });
 
 export const metadata: Metadata = {
   title: { default: "RepsLift", template: "%s · RepsLift" },
   description: "Plan your week, log your lifts, keep your streak.",
   applicationName: "RepsLift",
-  appleWebApp: { capable: true, title: "RepsLift", statusBarStyle: "black-translucent" },
+  appleWebApp: {
+    capable: true,
+    title: "RepsLift",
+    statusBarStyle: "black-translucent",
+    // Launch screen while the home-screen app starts (instead of a white flash).
+    startupImage: SPLASH_SCREENS.map((s) => ({ url: `/splash/${splashSize(s)}`, media: splashMedia(s) })),
+  },
   formatDetection: { telephone: false },
 };
 

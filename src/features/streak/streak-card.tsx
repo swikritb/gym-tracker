@@ -52,7 +52,9 @@ export function StreakCard({ streak, strip }: Pick<DashboardData, "streak" | "st
             Streak
           </Link>
         </h2>
-        <span className="text-[13px] text-muted">Best {streak.longest} days</span>
+        <span className="text-[13px] text-muted">
+          Best {streak.longest} {streak.longest === 1 ? "day" : "days"}
+        </span>
       </div>
 
       <div className="flex items-end gap-3">

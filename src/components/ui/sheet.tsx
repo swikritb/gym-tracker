@@ -5,6 +5,9 @@ import { XIcon } from "@/components/icons";
 
 const CLOSE_DISTANCE = 110; // px dragged down to close
 
+/** Open sheets; the page scrolls again only when the last one closes. */
+let locks = 0;
+
 /**
  * Modal built on the native <dialog> (focus trap, Esc to close, top layer).
  * Bottom sheet on phones, centered panel on larger screens.
@@ -24,6 +27,17 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  // The page behind stays put while the sheet is open (iOS otherwise scrolls it
+  // when a swipe inside the sheet reaches its end).
+  useEffect(() => {
+    if (!open) return;
+    const root = document.documentElement;
+    if (locks++ === 0) root.style.overflow = "hidden";
+    return () => {
+      if (--locks === 0) root.style.overflow = "";
+    };
   }, [open]);
 
   // Height of the on-screen keyboard, from the visual viewport.
@@ -71,7 +85,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
         transform: drag ? `translateY(${drag}px)` : undefined,
         transition: drag ? "none" : "transform 200ms ease-out",
       }}
-      className="m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-xl border border-line-strong bg-surface-solid p-0 text-text backdrop:bg-black/70 backdrop:backdrop-blur-sm sm:m-auto sm:max-w-lg sm:rounded"
+      className="m-0 mt-auto max-h-[92dvh] max-sm:animate-sheet backdrop:animate-fade w-full max-w-none overflow-y-auto overscroll-contain rounded-t-xl border border-line-strong bg-surface-solid p-0 text-text backdrop:bg-black/75 sm:backdrop:backdrop-blur-sm sm:m-auto sm:max-w-lg sm:rounded"
     >
       <div
         className="sticky top-0 z-10 touch-none border-b border-line bg-surface-solid sm:touch-auto"
@@ -83,7 +97,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
         {/* Drag handle (phones) */}
         <span className="mx-auto mt-2 block h-1 w-10 rounded-full bg-text/20 sm:hidden" aria-hidden="true" />
         <div className="flex items-center justify-between px-5 pt-1 pb-3 sm:pt-3">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 className="min-w-0 truncate text-lg font-semibold">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="grid size-11 place-items-center text-muted hover:text-text">
             <XIcon size={20} />
           </button>

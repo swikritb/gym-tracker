@@ -1,7 +1,10 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { addDays } from "@/lib/dates";
+import { buzz } from "@/lib/haptics";
 import { Field, FormMessage, Input } from "@/components/ui/field";
 import { initialFormState } from "@/lib/action-state";
 import { guardForm } from "@/lib/network";
@@ -27,6 +30,10 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
   // to today and overwrite today's entry on the next save.
   const [weight, setWeight] = useState(latestKg === null ? "" : String(latestKg));
   const [date, setDate] = useState(today);
+
+  useEffect(() => {
+    if (state.ok && state.message) buzz();
+  }, [state]);
 
   if (compact) {
     return (
@@ -59,7 +66,7 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
   }
 
   return (
-    <form action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+    <form action={action} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start sm:[&>button]:mt-[22px]">
       <Field label="Weight (kg)" htmlFor="bw-weight" error={errors.weightKg}>
         <Input
           id="bw-weight"
@@ -75,6 +82,25 @@ export function BodyWeightForm({ today, latestKg, compact = false }: Props) {
       </Field>
       <Field label="Date" htmlFor="bw-date" error={errors.date}>
         <Input id="bw-date" name="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} max={today} aria-invalid={Boolean(errors.date)} />
+        <div className="flex gap-2" role="group" aria-label="Quick date">
+          {[
+            { label: "Today", value: today },
+            { label: "Yesterday", value: addDays(today, -1) },
+          ].map((d) => (
+            <button
+              key={d.label}
+              type="button"
+              onClick={() => setDate(d.value)}
+              aria-pressed={date === d.value}
+              className={cn(
+                "h-9 rounded-[2px] border px-3 text-[13px] transition-[color,background-color,transform] duration-150 active:scale-95",
+                date === d.value ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted hover:text-text",
+              )}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
       </Field>
       <Button type="submit" disabled={pending}>
         {pending ? "Saving…" : "Save"}

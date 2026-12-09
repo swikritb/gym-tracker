@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import { CheckIcon, ChevronRightIcon, MinusIcon, PlusIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,16 @@ import { useKeyedDebounce } from "./use-debounced-callback";
 import { useWakeLock } from "./use-wake-lock";
 
 const MAX_SETS = 20;
+/** Weight step for the − / + buttons. */
+const STEP_KG = 2.5;
+/** Rest between sets, started by each tick. */
+const REST_SECONDS = 90;
+type Rest = { id: number; endsAt: number; total: number };
+/** Only called from tap handlers. */
+const newRest = (): Rest => {
+  const now = Date.now();
+  return { id: now, endsAt: now + REST_SECONDS * 1000, total: REST_SECONDS * 1000 };
+};
 
 /** "82,5" or "82.5" → 82.5; empty → null; invalid → NaN */
 function parseWeight(value: string): number | null {
@@ -79,6 +90,8 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
   const [finished, setFinished] = useState(initiallyFinished);
   const [finishing, setFinishing] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  /** Rest countdown after a tick. */
+  const [rest, setRest] = useState<Rest | null>(null);
   const { toast, show, dismiss } = useToast();
   const router = useRouter();
 
@@ -212,24 +225,66 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
     return true;
   }
 
+  /** No weight typed yet: open the row and put the cursor in the weight box. */
+  function askWeight(row: TodayExercise, i: number) {
+    show({ title: "Enter the weight first", text: "Type 0 for bodyweight exercises", tone: "error" });
+    // Rendered right away so focusing still counts as part of the tap (iOS only
+    // opens the keyboard for focus that happens during a tap).
+    flushSync(() => setOpen((prev) => new Set(prev).add(row.id)));
+    document.getElementById(`w-${row.id}-${i}`)?.focus();
+  }
+
+  /** After a tick: rest timer (unless the workout is done), and move on to the next exercise once this one is done. */
+  function afterTick(row: TodayExercise, sets: SetRow[], advance: boolean) {
+    const workoutDone = rows.every((r) => allDone(r.id === row.id ? sets : r.sets));
+    if (workoutDone) {
+      setRest(null);
+      return;
+    }
+    setRest(newRest());
+    if (!advance || !allDone(sets)) return;
+    const at = rows.findIndex((r) => r.id === row.id);
+    const next = [...rows.slice(at + 1), ...rows.slice(0, at)].find((r) => !allDone(r.sets));
+    if (!next) return;
+    setOpen((prev) => {
+      const n = new Set(prev);
+      n.delete(row.id);
+      n.add(next.id);
+      return n;
+    });
+    setTimeout(() => document.getElementById(`row-${next.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 80);
+  }
+
   /** The big circle: tick every set (at the pre-filled values), or untick all if all are done. */
   function quickTick(row: TodayExercise) {
     if (checkNewDay()) return;
     const done = !allDone(row.sets);
-    changeSets(
-      row,
-      row.sets.map((s) => ({ ...s, done, weight: s.weight.trim() === "" ? "0" : s.weight })),
-      "now",
-    );
+    if (done) {
+      // A blank weight would be saved as 0 kg without anyone meaning it.
+      const blank = row.sets.findIndex((s) => !s.done && s.weight.trim() === "");
+      if (blank !== -1) return askWeight(row, blank);
+    }
+    const sets = row.sets.map((s) => ({ ...s, done }));
+    changeSets(row, sets, "now");
+    if (done) afterTick(row, sets, false);
   }
 
   function tickSet(row: TodayExercise, i: number) {
     if (checkNewDay()) return;
-    changeSets(
-      row,
-      row.sets.map((s, j) => (j === i ? { ...s, done: !s.done, weight: s.weight.trim() === "" ? "0" : s.weight } : s)),
-      "now",
-    );
+    const set = row.sets[i]!;
+    if (!set.done && set.weight.trim() === "") return askWeight(row, i);
+    const sets = row.sets.map((s, j) => (j === i ? { ...s, done: !s.done } : s));
+    changeSets(row, sets, "now");
+    if (!set.done) afterTick(row, sets, true);
+  }
+
+  /** − / + buttons: 2.5 kg steps, from 0 if blank. */
+  function stepWeight(row: TodayExercise, i: number, delta: number) {
+    const current = parseWeight(row.sets[i]!.weight);
+    const base = current !== null && Number.isFinite(current) ? current : 0;
+    const next = Math.min(1000, Math.max(0, Math.round((base + delta) * 100) / 100));
+    buzz(8);
+    editSet(row, i, { weight: String(next) });
   }
 
   function editSet(row: TodayExercise, i: number, patch: Partial<SetRow>) {
@@ -271,6 +326,7 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
     setFinishing(false);
     if (res.ok) {
       setFinished(true);
+      setRest(null);
       buzz([20, 60, 20]);
       show({ title: "Workout saved", text: `Streak: ${nextStreak} ${nextStreak === 1 ? "day" : "days"}` });
     } else {
@@ -279,6 +335,14 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
   }
 
   const anySetDone = rows.some((r) => r.sets.some((s) => s.done));
+  const sticky = anySetDone && !finished;
+
+  function endRest(skipped: boolean) {
+    setRest(null);
+    if (skipped) return;
+    buzz([200, 100, 200]);
+    show({ title: "Rest over", text: "Time for the next set", tone: "done" });
+  }
   const pct = rows.length ? Math.round((doneCount / rows.length) * 100) : 0;
 
   return (
@@ -307,7 +371,11 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
           const setsDone = row.sets.filter((s) => s.done).length;
           const isOpen = open.has(row.id);
           return (
-            <li key={row.id} className={cn("border-b border-line py-3", row.id === nextId && "bg-linear-to-r from-accent/8 to-transparent to-70%")}>
+            <li
+              key={row.id}
+              id={`row-${row.id}`}
+              className={cn("border-b border-line py-3", row.id === nextId && "bg-linear-to-r from-accent/8 to-transparent to-70%")}
+            >
               <div className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-x-3.5">
                 <button
                   type="button"
@@ -327,14 +395,20 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
                 </button>
 
                 <button type="button" onClick={() => toggleOpen(row.id)} aria-expanded={isOpen} aria-controls={`sets-${row.id}`} className="min-w-0 text-left">
-                  <span className={cn("flex flex-wrap items-center gap-2 text-base font-semibold", complete && "text-muted line-through decoration-muted/50")}>
+                  <span
+                    className={cn(
+                      "flex flex-wrap items-center gap-2 text-base font-semibold wrap-anywhere",
+                      complete && "text-muted line-through decoration-muted/50",
+                    )}
+                  >
                     {row.name}
                     {row.isNewPr && <Chip tone="accent">New PR</Chip>}
                   </span>
                   <span className="mt-0.5 block text-[13px] text-muted">
                     {row.target}
-                    {row.lastKg !== null && <> · Last {formatKg(row.lastKg)} kg</>}
-                    {row.bestKg !== null && <> · Best {formatKg(row.bestKg)} kg</>}
+                    {/* 0 kg is bodyweight (or a blank that was saved), not a number worth showing */}
+                    {row.lastKg !== null && row.lastKg > 0 && <> · Last {formatKg(row.lastKg)} kg</>}
+                    {row.bestKg !== null && row.bestKg > 0 && <> · Best {formatKg(row.bestKg)} kg</>}
                   </span>
                   {!isOpen && <span className="mt-0.5 block truncate font-mono text-[12px] text-muted/80">{summary(row.sets)}</span>}
                 </button>
@@ -353,40 +427,61 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
               </div>
 
               {isOpen && (
-                <div id={`sets-${row.id}`} className="mt-3 ml-[58px] flex flex-col gap-2">
+                <div id={`sets-${row.id}`} className="mt-3 flex flex-col gap-2 sm:ml-[58px]">
                   {row.sets.map((s, i) => (
-                    <div key={i} className={cn("flex items-center gap-2", s.done && "opacity-70")}>
-                      <span className="w-11 shrink-0 font-mono text-[12px] text-muted">Set {i + 1}</span>
-                      <label className="flex h-11 min-w-0 flex-1 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent">
-                        <span className="sr-only">
-                          {row.name} set {i + 1} weight in kilograms
-                        </span>
-                        <input
-                          id={`w-${row.id}-${i}`}
-                          type="text"
-                          inputMode="decimal"
-                          enterKeyHint="next"
-                          autoComplete="off"
-                          value={s.weight}
-                          placeholder="0"
-                          onChange={(e) => editSet(row, i, { weight: e.target.value })}
-                          onFocus={(e) => {
-                            e.target.select();
-                            keepInView(e.target);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key !== "Enter") return;
-                            e.preventDefault();
-                            document.getElementById(`r-${row.id}-${i}`)?.focus();
-                          }}
-                          className="h-full w-full min-w-0 bg-transparent px-2.5 text-right font-display text-lg tabular-nums [font-variation-settings:'wdth'_110] focus:outline-none"
-                        />
-                        <span className="pr-2.5 font-mono text-xs text-muted">kg</span>
-                      </label>
-                      <span className="text-muted" aria-hidden="true">
+                    <div key={i} className={cn("flex items-center gap-1.5 sm:gap-2", s.done && "opacity-70")}>
+                      <span className="w-5 shrink-0 text-center font-mono text-[12px] text-muted sm:w-11 sm:text-left">
+                        <span className="max-sm:sr-only">Set </span>
+                        {i + 1}
+                      </span>
+                      <div className="flex h-11 min-w-0 flex-1 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent">
+                        <button
+                          type="button"
+                          onClick={() => stepWeight(row, i, -STEP_KG)}
+                          aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg less`}
+                          className="grid h-full w-8 shrink-0 place-items-center rounded-l-[3px] text-muted transition-colors active:bg-accent/15 active:text-accent"
+                        >
+                          <MinusIcon size={14} />
+                        </button>
+                        <label className="flex h-full min-w-0 flex-1 items-center">
+                          <span className="sr-only">
+                            {row.name} set {i + 1} weight in kilograms
+                          </span>
+                          <input
+                            id={`w-${row.id}-${i}`}
+                            type="text"
+                            inputMode="decimal"
+                            enterKeyHint="next"
+                            autoComplete="off"
+                            value={s.weight}
+                            placeholder="–"
+                            onChange={(e) => editSet(row, i, { weight: e.target.value })}
+                            onFocus={(e) => {
+                              e.target.select();
+                              keepInView(e.target);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key !== "Enter") return;
+                              e.preventDefault();
+                              document.getElementById(`r-${row.id}-${i}`)?.focus();
+                            }}
+                            className="h-full w-full min-w-0 bg-transparent px-1 text-right font-display text-lg tabular-nums [font-variation-settings:'wdth'_110] placeholder:text-muted/50 focus:outline-none"
+                          />
+                          <span className="pr-1 font-mono text-xs text-muted max-[359px]:hidden">kg</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => stepWeight(row, i, STEP_KG)}
+                          aria-label={`${row.name} set ${i + 1}: ${STEP_KG} kg more`}
+                          className="grid h-full w-8 shrink-0 place-items-center rounded-r-[3px] text-muted transition-colors active:bg-accent/15 active:text-accent"
+                        >
+                          <PlusIcon size={14} />
+                        </button>
+                      </div>
+                      <span className="text-muted max-sm:hidden" aria-hidden="true">
                         ×
                       </span>
-                      <label className="flex h-11 w-[68px] shrink-0 items-center rounded-[3px] border border-line-strong bg-bg/60 focus-within:border-accent">
+                      <label className="flex h-11 w-[60px] shrink-0 items-center rounded-[3px] sm:w-[68px] border border-line-strong bg-bg/60 focus-within:border-accent">
                         <span className="sr-only">
                           {row.name} set {i + 1} reps
                         </span>
@@ -443,14 +538,52 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
         })}
       </ul>
 
-      <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[13px] text-muted">Tap an exercise to log each set, or the circle to tick them all. Everything saves automatically.</p>
-        <Button onClick={() => void finish()} disabled={finished || finishing || !anySetDone} className="w-full sm:w-auto">
-          {finished ? "Workout saved ✓" : finishing ? "Saving…" : !online ? "Finish when back online" : "Finish workout"}
-        </Button>
+      <p className="mt-4 text-[13px] text-muted">Tap an exercise to log each set, or the circle to tick them all. Everything saves automatically.</p>
+
+      {/* Once a set is ticked, the bar stays in reach at the bottom of the screen
+          (above the tab bar on phones) until the workout is finished. It steps
+          back into the page while the keyboard is open, so it can't cover a field. */}
+      <div className={cn("z-20 mt-3", sticky && "sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] keyboard:static md:bottom-4")}>
+        <div
+          className={cn(
+            "relative flex min-h-16 items-center gap-2 overflow-hidden",
+            sticky && "rounded border border-line-strong bg-surface-solid/95 py-2 pr-2 pl-4 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.9)]",
+          )}
+        >
+          {rest !== null && sticky ? (
+            <>
+              <RestTimer
+                key={rest.id}
+                endsAt={rest.endsAt}
+                total={rest.total}
+                onAdd={() => setRest((r) => r && { ...r, endsAt: r.endsAt + 30_000, total: r.total + 30_000 })}
+                onEnd={endRest}
+              />
+              {/* Finishing early is always one tap away, even mid-rest. */}
+              <Button onClick={() => void finish()} disabled={finishing} className="min-h-11 shrink-0 px-3.5 text-[13px]">
+                {finishing ? "Saving…" : "Finish"}
+              </Button>
+            </>
+          ) : (
+            <>
+              {sticky && (
+                <p className="flex-1 text-sm text-muted tabular-nums">
+                  <span className="font-semibold text-text">{doneCount}</span> / {rows.length} exercises done
+                </p>
+              )}
+              <Button
+                onClick={() => void finish()}
+                disabled={finished || finishing || !anySetDone}
+                className={sticky ? "shrink-0" : "w-full sm:ml-auto sm:w-auto"}
+              >
+                {finished ? "Workout saved ✓" : finishing ? "Saving…" : !online ? "Finish when back online" : "Finish workout"}
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
-      <Toast toast={toast} onDismiss={dismiss} />
+      <Toast toast={toast} onDismiss={dismiss} raised={sticky} />
     </>
   );
 }
@@ -463,4 +596,54 @@ function summary(sets: SetRow[]): string {
       return s.reps.trim() ? `${w}×${s.reps.trim()}` : `${w} kg`;
     })
     .join(" · ");
+}
+
+/** "Rest 1:24" with a draining bar, +30 s and Skip. Counts from a fixed end time, so it stays right after the phone sleeps. */
+function RestTimer({ endsAt, total, onAdd, onEnd }: { endsAt: number; total: number; onAdd: () => void; onEnd: (skipped: boolean) => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  const onEndRef = useRef(onEnd);
+  const ended = useRef(false);
+  useEffect(() => {
+    onEndRef.current = onEnd;
+  });
+  useEffect(() => {
+    const tick = () => {
+      const t = Date.now();
+      setNow(t);
+      if (t >= endsAt && !ended.current) {
+        ended.current = true;
+        onEndRef.current(false);
+      }
+    };
+    const timer = setInterval(tick, 250);
+    // Coming back to the app: update straight away rather than on the next tick.
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [endsAt]);
+
+  const left = Math.max(0, Math.ceil((endsAt - now) / 1000));
+  const share = Math.min(1, Math.max(0, (endsAt - now) / total));
+  return (
+    <>
+      <span
+        className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-accent transition-transform duration-300 ease-linear"
+        style={{ transform: `scaleX(${share})` }}
+      />
+      <p className="flex flex-1 items-baseline gap-2" role="timer" aria-label={`Rest, ${left} seconds left`}>
+        <span className="label text-accent! max-[359px]:hidden">Rest</span>
+        <span className="font-display text-[28px] tabular-nums">
+          {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+        </span>
+      </p>
+      <Button variant="ghost" onClick={onAdd} className="min-h-11 shrink-0 px-2.5 text-[13px]">
+        +30s
+      </Button>
+      <Button variant="plain" onClick={() => onEnd(true)} className="min-h-11 shrink-0 px-2 text-[13px]">
+        Skip
+      </Button>
+    </>
+  );
 }
