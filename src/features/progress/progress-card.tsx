@@ -58,7 +58,7 @@ export function ProgressCard({ lifts }: { lifts: LiftSeries[] }) {
             highlight={lift.bestIndex}
             ariaLabel={`${lift.name}: ${formatKg(lift.points[0]!.weightKg)} kg to ${formatKg(lift.points.at(-1)!.weightKg)} kg over the last ${lift.points.length} sessions`}
           />
-          {lift.points.length === 1 && <p className="mt-2 text-[13px] text-muted">Log {lift.name} again to see a trend line.</p>}
+          {lift.points.length < 3 && <p className="mt-2 text-[13px] text-muted">A trend shows after 3 sessions of {lift.name}.</p>}
           <table className="mt-5 w-full border-collapse text-sm">
             <thead>
               <tr className="border-b border-line">

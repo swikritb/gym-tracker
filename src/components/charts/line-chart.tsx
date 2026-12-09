@@ -36,16 +36,13 @@ export function LineChart({ points, highlight, ariaLabel }: { points: ChartPoint
   const BOTTOM = H - 12;
   if (points.length === 0) return null;
   const values = points.map((p) => p.value);
-  const lo = Math.max(0, Math.floor((Math.min(...values) - 2.5) / 5) * 5);
-  const hi = Math.max(lo + 5, Math.ceil((Math.max(...values) + 2.5) / 5) * 5);
+  const { lo, hi, ticks } = niceScale(Math.min(...values), Math.max(...values));
   const x = (i: number) => (points.length === 1 ? W / 2 : PAD_X + (i * (W - PAD_X * 2)) / (points.length - 1));
   const y = (v: number) => TOP + (1 - (v - lo) / (hi - lo)) * (BOTTOM - TOP);
 
   const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`).join(" ");
   const area = `${line} L${x(points.length - 1).toFixed(1)} ${BOTTOM} L${x(0).toFixed(1)} ${BOTTOM} Z`;
-  const step = (hi - lo) / 3;
-  const ticks = [hi, hi - step, lo + step, lo];
-  const gridY = [0, 1, 2, 3].map((k) => TOP + (k * (BOTTOM - TOP)) / 3);
+  const gridY = ticks.map((t) => y(t));
   const hx = x(highlight).toFixed(1);
   const hy = y(points[highlight]?.value ?? 0).toFixed(1);
   const xLabels = pickLabels(points);
@@ -177,4 +174,19 @@ function pickLabels(points: ChartPoint[]): string[] {
   if (points.length <= 4) return points.map((p) => p.label);
   const n = points.length - 1;
   return [0, Math.round(n / 3), Math.round((2 * n) / 3), n].map((i) => points[i]!.label);
+}
+
+/** Round kg gridlines (15 / 20 / 25, not 15 / 18.3 / 21.7): the smallest step of 1, 2.5, 5, 10… giving 2–3 gaps, with room around the line; top first. */
+function niceScale(min: number, max: number) {
+  for (const step of [1, 2.5, 5, 10, 20, 25, 50, 100, 250].filter((s) => max < 10 || s >= 2.5)) {
+    const lo = Math.max(0, Math.floor((min - step * 0.4) / step) * step);
+    let hi = Math.ceil((max + step * 0.4) / step) * step;
+    if (hi - lo < 2 * step) hi = lo + 2 * step;
+    if ((hi - lo) / step <= 3 || step === 250) {
+      const ticks: number[] = [];
+      for (let t = hi; t >= lo - 1e-9; t -= step) ticks.push(Math.round(t * 100) / 100);
+      return { lo, hi, ticks };
+    }
+  }
+  throw new Error("unreachable");
 }

@@ -209,12 +209,7 @@ export function ExerciseForm({ exercise, imageUrl, weekday, library, onDay, onDo
         />
       </Field>
 
-      <Field
-        label="Photo (optional)"
-        htmlFor="ex-image"
-        hint="JPG, PNG or WebP. Large photos are shrunk automatically."
-        error={photoError ? [photoError] : undefined}
-      >
+      <Field label="Photo (optional)" htmlFor="ex-image" hint="JPG, PNG or WebP · shrunk automatically" error={photoError ? [photoError] : undefined}>
         <div className="flex items-center gap-3">
           {picked ? (
             // eslint-disable-next-line @next/next/no-img-element -- local preview of a picked file

@@ -40,10 +40,10 @@ function Body({ replica }: { replica: Replica }) {
                 {formatKg(stats.latest.weightKg)} <span className="text-base text-muted">kg</span>
               </Stat>
               <Stat label="7 days">
-                <WeightChange value={stats.change7} />
+                <WeightChange value={stats.change7} empty="In a week" className={stats.change7 === null ? "font-sans text-sm" : undefined} />
               </Stat>
               <Stat label="30 days">
-                <WeightChange value={stats.change30} />
+                <WeightChange value={stats.change30} empty="In a month" className={stats.change30 === null ? "font-sans text-sm" : undefined} />
               </Stat>
             </div>
             {chart.length === 1 && <p className="text-[13px] text-muted">Log your weight on another day to see a trend line.</p>}
@@ -62,6 +62,7 @@ function Body({ replica }: { replica: Replica }) {
             </h2>
             <p className="mb-3 text-[13px] text-muted">Tap an entry to change it.</p>
             <EntryList entries={entries.slice(-30).reverse()} />
+            {entries.length < 3 && <p className="mt-3 text-[13px] text-muted">Weigh in a few times a week, same time of day, and a trend line appears.</p>}
           </Card>
         </>
       ) : (
