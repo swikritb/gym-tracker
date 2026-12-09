@@ -12,6 +12,7 @@ import { todayIn } from "@/lib/dates";
 import { formatKg } from "@/lib/format";
 import { buzz } from "@/lib/haptics";
 import { callAction, OFFLINE_MESSAGE } from "@/lib/network";
+import { scheduleRestAlert } from "@/lib/pwa";
 import { useOnline } from "@/lib/use-online";
 import type { SetRow, TodayExercise } from "@/features/dashboard/data";
 import { finishWorkout } from "./actions";
@@ -94,6 +95,16 @@ export function TodayWorkout({ userId, date, timezone, title, initial, initially
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   /** Rest countdown after a tick. */
   const [rest, setRest] = useState<Rest | null>(null);
+  // Phone locked or in another app: the service worker sends "Rest over" (if alerts are on in Profile).
+  const restEnd = rest?.endsAt ?? null;
+  useEffect(() => {
+    if (restEnd === null) return;
+    void scheduleRestAlert(restEnd);
+    return () => {
+      // Skipped, unticked or +30s: drop this alert (+30s schedules a new one).
+      if (Date.now() < restEnd - 1000) void scheduleRestAlert(null);
+    };
+  }, [restEnd]);
   const { toast, show, dismiss } = useToast();
   const router = useRouter();
 

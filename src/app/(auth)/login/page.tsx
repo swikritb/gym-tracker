@@ -3,12 +3,14 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { SignInForm } from "@/features/auth/auth-forms";
 import { GoogleButton, OrDivider } from "@/features/auth/google-button";
+import { ClearCaches } from "@/features/pwa/clear-caches";
 
 export const metadata: Metadata = { title: "Sign in" };
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <>
+      <ClearCaches />
       <h1 className="font-display text-4xl">Welcome back.</h1>
       <p className="mt-2 mb-7 text-muted">Sign in to log today’s workout.</p>
       <GoogleButton />
