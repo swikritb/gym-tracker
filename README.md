@@ -58,7 +58,7 @@ How it works (`src/features/local/`):
 - **Failures** — no signal or a server error: kept and retried, never lost (a change that keeps failing moves behind the others, except a new exercise, which nothing may overtake). A real refusal (e.g. a duplicate name made on another device): dropped, a toast says so, and the server's version is loaded.
 - **Tabs** — `localStorage` is the shared queue; one tab sends (Web Locks), the others follow through `storage` events.
 - **Photos** picked offline wait in IndexedDB (`photos.ts`) and show from there until uploaded.
-- **Pages** — the service worker (`src/app/sw.js/route.ts`) keeps each page's shell, so any page opens offline; a URL with a new query (another day `/day?date=…`, month, exercise) uses the same shell. Photos are cached once seen.
+- **Pages** — the service worker (`src/app/sw.js/route.ts`) keeps each page's shell, so any page opens offline; a URL with a new query (another day `/day?date=…`, month, exercise) uses the same shell. After each deploy it fetches the main pages ahead of time *and the scripts/styles they list*, so a page never opened online still loads offline. Photos are cached once seen.
 - **Conflicts** between devices: the last change sent wins (one person, one account — kept simple).
 - **Sign-out** clears the data, photos and pages kept on the phone, after warning if changes haven't been sent yet.
 
@@ -119,5 +119,7 @@ supabase/migrations/   SQL schema + RLS
 - **"Today"** is computed in the user's timezone (stored on the profile, captured at sign-up, editable in Profile).
 - **Security:** every table has RLS scoped to `auth.uid()`; composite foreign keys stop a row from referencing another user's workout/exercise; every Server Action re-verifies the session (`getClaims`) and validates input with Zod. Photos are in a private bucket under `<user_id>/…`, served through `/photos/<path>` (checks the session; cacheable, as a replaced photo gets a new path).
 - **Minimal dependencies:** the progress chart is a ~80-line SVG component instead of a chart library; forms are plain React state with checks that mirror the Zod schemas (so they work offline); the server re-validates with Zod.
-- **Logging UX:** every set gets a weight and reps, pre-filled from last session, with ±2.5 kg steppers; changes show at once and are queued (see *Offline*). A page loader bar shows only if a page takes more than a moment.
+- **Logging UX** (phones first, 44 px touch targets, down to 375 px wide): every set gets a weight and reps, pre-filled from last session, with big ±2.5 kg steppers next to the field. Typing a new weight or reps also changes the later unticked sets that matched it (decided when the field is entered; steppers change one set). "Use best" fills the remaining sets with your PR, with Undo. 0 kg reads as bodyweight (`BW×20`). A finished workout folds into a summary (exercises, sets, PRs). Changes show at once and are queued (see *Offline*). A page loader bar shows only if a page takes more than a moment.
+- **Routine reordering:** on touch, hold a row's grip (250 ms) before dragging, so scrolling the list never moves a row.
+- **Charts:** y-axis on round kg steps (1 / 2.5 / 5 / 10 …); a trend note until 3 sessions.
 - **Types:** `src/types/database.ts` mirrors the schema; regenerate with `npx supabase gen types typescript --project-id <id> > src/types/database.ts` after schema changes.
