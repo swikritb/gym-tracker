@@ -19,30 +19,35 @@ import type { LoggedSet, Replica } from "./types";
  * - Screens read `base` with the outbox applied (useLocal), so a change shows
  *   everywhere straight away, online or not.
  *
- * After the outbox empties (and on start, focus, reconnect and page changes)
- * the base is fetched again, so changes from other devices come in too.
+ * The base is fetched again on start, focus, reconnect and page changes, so
+ * changes from other devices come in too. With several tabs open, storage is
+ * the shared copy and one tab sends (Web Locks). Two devices changing the same
+ * thing: the last change sent wins (one person, one phone — kept simple).
  */
 
 /**
- * `seq` set = sent and accepted (number = how many had landed by then). Kept
- * applied until a fetch that started after it replaces the base, so a change
- * never flickers away between landing and the next fetch, even across restarts.
+ * `landedAt` set = sent and accepted (when). Kept applied until a fetch that
+ * started after it replaces the base, so a change never flickers away between
+ * landing and the next fetch, even across restarts.
  */
-type Entry = { id: number; userId: string; key: string | null; op: Op; seq?: number };
+type Entry = { id: string; userId: string; key: string | null; op: Op; landedAt?: number };
 export type Rejected = { op: Op; error: string };
-export type LocalStatus = { ready: boolean; fetching: boolean; error: "offline" | "failed" | null };
+export type LocalStatus = { ready: boolean; fetching: boolean; error: "offline" | "failed" | "signed-out" | null };
 
 const BASE_KEY = (userId: string) => `repslift:replica:v1:${userId}`;
 const OUTBOX_KEY = "repslift:outbox:v1";
 /** The set queue from before this store (one entry per date|exercise): moved into the outbox. */
 const LEGACY_SETS_KEY = "repslift:unsynced:v1";
-const SERVER_RETRIES = 2;
+/** Only one tab sends (Web Locks); the others see its progress through storage. */
+const SEND_LOCK = "repslift:send";
+/** A change the server refused: tried again (it may be a blip) this many times, then dropped. */
+const SERVER_RETRIES = 3;
 const REFRESH_EVERY = 10_000;
 
 let userId: string | null = null;
 let base: Replica | null = null;
+/** In memory, mirrored to localStorage, which is the shared copy: re-read before every change (other tabs). */
 let outbox: Entry[] = [];
-let nextId = 1;
 let loaded = false;
 let status: LocalStatus = { ready: false, fetching: false, error: null };
 
@@ -50,22 +55,22 @@ let status: LocalStatus = { ready: false, fetching: false, error: null };
 let view: Replica | null = null;
 let pending: Entry[] = [];
 
-let inFlight: Entry | null = null;
+let inFlight: string | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryDelay = 2000;
-let refreshAfterFlush: ReturnType<typeof setTimeout> | null = null;
-/** How many changes have landed on the server (stamps Entry.seq). */
-let landed = 0;
+let refreshSoon: ReturnType<typeof setTimeout> | null = null;
 let lastFetch = 0;
 let fetching: Promise<void> | null = null;
 /** A forced fetch asked for while another runs: runs after it (that one may predate the change). */
 let refetch: Promise<void> | null = null;
-/** The send loop is running (also while it waits to retry): never two at once. */
+/** This tab's send loop is running (or waiting for the lock / to retry): never two at once. */
 let running = false;
-const failures = new Map<number, number>();
+const failures = new Map<string, number>();
 
 const listeners = new Set<() => void>();
 const rejectListeners = new Set<(r: Rejected) => void>();
+
+const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 /* ---------------------------------------------------------------- storage */
 
@@ -78,34 +83,76 @@ function read<T>(key: string): T | null {
   }
 }
 
-function write(key: string, value: unknown) {
+function write(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Storage full or blocked: keeps working in memory while the app is open.
+    return false;
   }
 }
 
-const saveOutbox = () => write(OUTBOX_KEY, outbox);
+/** Latest outbox from storage (another tab may have changed it). */
+function reloadOutbox() {
+  const stored = read<Entry[]>(OUTBOX_KEY);
+  if (stored) outbox = stored;
+}
+
+/**
+ * Unsent changes are what matter most: if storage is full, the saved copy of
+ * the data (re-fetched any time there's signal) makes room for them.
+ */
+function saveOutbox() {
+  if (write(OUTBOX_KEY, outbox)) return;
+  try {
+    clearLocalData();
+  } catch {}
+  write(OUTBOX_KEY, outbox);
+}
+
+function saveBase(forUser: string, replica: Replica) {
+  write(BASE_KEY(forUser), replica);
+}
+
+/** Change the outbox: on the latest stored copy, then save and show. */
+function mutate(change: (entries: Entry[]) => Entry[]) {
+  reloadOutbox();
+  outbox = change(outbox);
+  saveOutbox();
+  publish();
+}
 
 function load() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
-  const stored = read<Entry[]>(OUTBOX_KEY) ?? [];
+  reloadOutbox();
   // Sets queued by the previous version of the app: keep them.
   type LegacySets = { userId: string; date: string; exerciseId: string; sets: LoggedSet[]; refresh: boolean };
   const legacy = Object.values(read<Record<string, LegacySets>>(LEGACY_SETS_KEY) ?? {}).map((e): Entry => {
     const op: Op = { t: "sets", date: e.date, exerciseId: e.exerciseId, sets: e.sets, refresh: e.refresh };
-    return { id: 0, userId: e.userId, key: keyOf(op), op };
+    return { id: newId(), userId: e.userId, key: keyOf(op), op };
   });
-  // Landed before a restart: the seq counter starts again, so they're refreshed away by the first fetch.
-  outbox = [...stored, ...legacy].map((e, i) => ({ ...e, id: i + 1, seq: e.seq === undefined ? undefined : 0 }));
-  nextId = outbox.length + 1;
-  saveOutbox();
+  if (legacy.length) {
+    outbox = [...outbox, ...legacy];
+    saveOutbox();
+  }
   try {
     localStorage.removeItem(LEGACY_SETS_KEY);
   } catch {}
 
+  // Another tab changed the outbox or fetched the data: show it.
+  window.addEventListener("storage", (e) => {
+    if (e.key === OUTBOX_KEY) {
+      reloadOutbox();
+      publish();
+    } else if (userId && e.key === BASE_KEY(userId)) {
+      const next = read<Replica>(BASE_KEY(userId));
+      if (next?.userId === userId) {
+        base = next;
+        publish();
+      }
+    }
+  });
   window.addEventListener("online", () => {
     flush();
     void refresh();
@@ -122,7 +169,7 @@ function load() {
 function publish() {
   const mine = outbox.filter((e) => e.userId === userId);
   view = base && base.userId === userId ? mine.reduce((r, e) => apply(r, e.op), base) : null;
-  pending = mine.filter((e) => e.seq === undefined);
+  pending = mine.filter((e) => e.landedAt === undefined);
   status = { ...status, ready: view !== null };
   listeners.forEach((l) => l());
 }
@@ -144,7 +191,8 @@ export function startLocal(forUser: string) {
   }
   userId = forUser;
   base = read<Replica>(BASE_KEY(forUser));
-  // Data of anyone else who used this phone goes.
+  // Data of anyone else who used this phone goes — their unsent changes too
+  // (they were warned when signing out with changes still unsent).
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
@@ -153,18 +201,27 @@ export function startLocal(forUser: string) {
   } catch {
     // Storage blocked: nothing kept on the phone to clear.
   }
+  mutate((entries) => entries.filter((e) => e.userId === forUser));
   status = { ready: false, fetching: false, error: null };
   publish();
   flush();
   void refresh(true);
 }
 
-/** Signed out: forget the data on the phone. Unsent changes stay and are sent at the next sign-in. */
+/** Signed out: forget the data on the phone (unsent changes too — the sign-out button warns first). */
 export function clearLocal() {
   clearLocalData();
+  mutate((entries) => entries.filter((e) => e.userId !== userId));
   base = null;
   userId = null;
   publish();
+}
+
+/** How many changes of the signed-in user aren't on the server yet. */
+export function pendingCount() {
+  load();
+  reloadOutbox();
+  return outbox.filter((e) => e.userId === userId && e.landedAt === undefined).length;
 }
 
 /* ---------------------------------------------------------------- changes */
@@ -172,14 +229,13 @@ export function clearLocal() {
 /** Make a change: shows everywhere at once, and is sent when there's signal. */
 export function dispatch(op: Op) {
   if (!userId) return;
+  const forUser = userId;
   const key = keyOf(op);
   // A newer change replaces an unsent one with the same key (latest sets, latest title…),
   // and goes to the back so it's sent after anything it may depend on. One being sent,
   // or already sent, stays: the new one follows it.
-  const replaced = (e: Entry) => key !== null && e.key === key && e.userId === userId && e.seq === undefined && e !== inFlight;
-  outbox = [...outbox.filter((e) => !replaced(e)), { id: nextId++, userId, key, op }];
-  saveOutbox();
-  publish();
+  const replaced = (e: Entry) => key !== null && e.key === key && e.userId === forUser && e.landedAt === undefined && e.id !== inFlight;
+  mutate((entries) => [...entries.filter((e) => !replaced(e)), { id: newId(), userId: forUser, key, op }]);
   flush();
 }
 
@@ -188,55 +244,55 @@ function flush() {
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
   running = true;
-  void run().finally(() => {
-    running = false;
-  });
+  // One tab sends at a time (another tab's loop would send the same changes).
+  const locked = typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request(SEND_LOCK, run) : run();
+  void locked
+    .catch(() => {})
+    .finally(() => {
+      running = false;
+    });
 }
 
 async function run() {
-  let sentAny = false;
   for (;;) {
-    const entry = outbox.find((e) => e.userId === userId && e.seq === undefined);
-    if (!entry) break;
-    inFlight = entry;
+    reloadOutbox();
+    const entry = outbox.find((e) => e.userId === userId && e.landedAt === undefined);
+    if (!entry) return;
+    inFlight = entry.id;
     const result = await send(entry.op).then(
       (r) => r,
-      (e: unknown) =>
-        isRedirect(e) ? ("signed-out" as const) : isNetworkError(e) ? ("offline" as const) : { ok: false as const, error: "Couldn't save. Try again." },
+      (e: unknown) => (isRedirect(e) ? ("signed-out" as const) : isNetworkError(e) ? ("offline" as const) : ("error" as const)),
     );
     inFlight = null;
-    // Session expired (Next is going to /login) or no signal: keep it, try later.
+    // Session expired (Next is going to /login): keep it for the next sign-in.
     if (result === "signed-out") return;
-    if (result === "offline") {
+    // No signal, or the server failing (5xx, or this tab runs an older version of
+    // the app until it reloads): keep it and try again later — never lose it.
+    if (result === "offline" || result === "error") {
       retryTimer = setTimeout(flush, retryDelay);
-      retryDelay = Math.min(retryDelay * 2, 30_000);
+      retryDelay = Math.min(retryDelay * 2, 60_000);
       return;
     }
     retryDelay = 2000;
     if (result.ok) {
       failures.delete(entry.id);
-      outbox = outbox.map((e) => (e === entry ? { ...e, seq: ++landed } : e));
-      sentAny = true;
-    } else {
-      // Maybe a blip: try a couple more times, then drop it, say so, and load the server's version.
-      const n = (failures.get(entry.id) ?? 0) + 1;
-      failures.set(entry.id, n);
-      if (n <= SERVER_RETRIES) {
-        await new Promise((r) => setTimeout(r, 1500 * n));
-        continue;
-      }
-      failures.delete(entry.id);
-      outbox = outbox.filter((e) => e !== entry);
-      rejectListeners.forEach((l) => l({ op: entry.op, error: result.error }));
-      sentAny = true;
+      const at = Date.now();
+      mutate((entries) => entries.map((e) => (e.id === entry.id ? { ...e, landedAt: at } : e)));
+      continue;
     }
-    saveOutbox();
-    publish();
-  }
-  // All sent: get the server's version (positions, other devices' changes).
-  if (sentAny) {
-    if (refreshAfterFlush) clearTimeout(refreshAfterFlush);
-    refreshAfterFlush = setTimeout(() => void refresh(true), 300);
+    // Refused (the server checked it and said no). Maybe a blip: try a few more
+    // times, then drop it, say so, and load the server's version.
+    const n = (failures.get(entry.id) ?? 0) + 1;
+    failures.set(entry.id, n);
+    if (n <= SERVER_RETRIES) {
+      await new Promise((r) => setTimeout(r, 2000 * 4 ** (n - 1)));
+      continue;
+    }
+    failures.delete(entry.id);
+    mutate((entries) => entries.filter((e) => e.id !== entry.id));
+    rejectListeners.forEach((l) => l({ op: entry.op, error: result.error }));
+    if (refreshSoon) clearTimeout(refreshSoon);
+    refreshSoon = setTimeout(() => void refresh(true), 300);
   }
 }
 
@@ -276,11 +332,12 @@ export function onRejected(listener: (r: Rejected) => void) {
 /* ----------------------------------------------------------------- fetch */
 
 /**
- * Fetch the user's data from the server. Skipped when fetched in the last few
- * seconds (unless `force`) or while offline. Changes sent while a fetch runs
- * stay applied on top of its reply until a later fetch covers them. A forced
- * fetch asked for while another runs waits and fetches again, since the running
- * one may have started before the change the caller is waiting for.
+ * Fetch the user's data from the server (start, focus, reconnect, page change;
+ * not after every change — the screens already show it). Skipped when fetched
+ * in the last few seconds (unless `force`) or while offline. Changes that land
+ * while a fetch runs stay applied on top of its reply until a later fetch
+ * covers them. A forced fetch asked for while another runs waits and fetches
+ * again, since the running one may have started before the caller's change.
  */
 export function refresh(force = false): Promise<void> {
   if (!userId || typeof navigator === "undefined") return Promise.resolve();
@@ -298,8 +355,8 @@ export function refresh(force = false): Promise<void> {
   }
   const forUser = userId;
   // Changes that landed before this point are in the reply.
-  const covered = landed;
-  lastFetch = Date.now();
+  const startedAt = Date.now();
+  lastFetch = startedAt;
   fetching = (async () => {
     setStatus({ fetching: true });
     let res: Response;
@@ -308,8 +365,10 @@ export function refresh(force = false): Promise<void> {
     } catch {
       return setStatus({ fetching: false, error: base ? null : "offline" });
     }
-    // Signed out (401, or the proxy redirected to /login): the page itself goes to the login screen.
-    if (res.status === 401 || res.redirected) return setStatus({ fetching: false });
+    // Signed out (401, or the proxy redirected to /login): with nothing to show, ask to sign in.
+    if (res.status === 401 || res.redirected) {
+      return setStatus({ fetching: false, error: base ? null : "signed-out" });
+    }
     if (!res.ok) return setStatus({ fetching: false, error: base ? null : "failed" });
     let next: Replica;
     try {
@@ -319,11 +378,9 @@ export function refresh(force = false): Promise<void> {
     }
     if (userId !== forUser || next.userId !== forUser) return setStatus({ fetching: false });
     base = next;
-    write(BASE_KEY(forUser), next);
-    outbox = outbox.filter((e) => e.seq === undefined || e.seq > covered);
-    saveOutbox();
+    saveBase(forUser, next);
     status = { ...status, fetching: false, error: null };
-    publish();
+    mutate((entries) => entries.filter((e) => e.landedAt === undefined || e.landedAt >= startedAt));
   })().finally(() => {
     fetching = null;
   });

@@ -114,7 +114,8 @@ export function TodayWorkout({ date, timezone, title, initial, initiallyFinished
         return mine && touched.has(fresh.id) ? { ...fresh, sets: mine.sets, isNewPr: mine.isNewPr } : fresh;
       });
     });
-    if (initiallyFinished) setFinished(true);
+    // Includes an unsent Finish from this phone; un-finished elsewhere shows too.
+    setFinished(initiallyFinished);
   }
 
   // The server refused a change for this day (not a lost connection; the app

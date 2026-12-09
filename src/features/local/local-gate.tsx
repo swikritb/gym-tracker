@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,6 +16,16 @@ export function LocalGate({ fallback, children }: { fallback: ReactNode; childre
   const data = useLocal();
   const status = useLocalStatus();
   if (data) return children(data);
+  if (status.error === "signed-out") {
+    return (
+      <Card className="max-w-xl">
+        <p className="font-semibold">You’re signed out</p>
+        <Link href="/login" className="mt-3 inline-flex min-h-11 items-center text-sm text-accent underline-offset-4 hover:underline">
+          Sign in
+        </Link>
+      </Card>
+    );
+  }
   if (status.error) {
     return (
       <Card className="max-w-xl">

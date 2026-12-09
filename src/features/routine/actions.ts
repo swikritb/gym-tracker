@@ -137,18 +137,26 @@ export async function addItems(input: { weekday: number; items: { itemId: string
     const { supabase } = await requireUser();
     const { weekday, items } = parsed.data;
     let position = await nextPosition(supabase, weekday);
+    let duplicate = false;
     for (const item of items) {
       const { error } = await supabase.from("routine_items").insert({ id: item.itemId, weekday, exercise_id: item.exerciseId, position: position++ });
-      // 23505: already there (sent before, or on the day already) — fine.
-      if (error && error.code !== "23505") {
-        if (error.code === "23503") throw new UserError("That exercise was deleted.");
-        throw new Error(error.message);
-      }
+      if (!error) continue;
+      if (error.code === "23503") throw new UserError("That exercise was deleted.");
+      if (error.code !== "23505") throw new Error(error.message);
+      // 23505: this item was sent before (fine), or the exercise was already on the day (added on another device).
+      if (!(await itemExists(supabase, item.itemId))) duplicate = true;
     }
+    // The phone has an item the server doesn't: refuse, so it loads the server's day.
+    if (duplicate) return { ok: false, message: "That exercise was already on this day." };
     return { ok: true };
   } catch (e) {
     return fail(e);
   }
+}
+
+async function itemExists(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], id: string) {
+  const { data } = await supabase.from("routine_items").select("id").eq("id", id).maybeSingle();
+  return data !== null;
 }
 
 export async function removeFromDay(itemId: string): Promise<FormState> {
@@ -176,7 +184,10 @@ export async function restoreToDay(input: { weekday: number; exerciseId: string;
       .select("id")
       .single();
     if (error) {
-      if (error.code === "23505") return { ok: true }; // already back
+      if (error.code === "23505") {
+        // Already back (sent before) — or the exercise was put back on the day another way.
+        return (await itemExists(supabase, itemId)) ? { ok: true } : { ok: false, message: "That exercise is already on this day." };
+      }
       if (error.code === "23503") throw new UserError("That exercise was deleted, so it can't be put back.");
       throw new Error(error.message);
     }
